@@ -29,7 +29,7 @@ export async function search(f: SearchFilters): Promise<SearchResult> {
   // ponytail: dates are compared in the DB time zone; pass the client's zone if users span zones.
   if (after) scope.push(sql`${message.createdAt} >= ${after}::date`);
   if (before) scope.push(sql`${message.createdAt} < ${before}::date + 1`);
-  const member = and(eq(participant.conversationId, message.conversationId), eq(participant.userId, me.id));
+  const member = and(eq(participant.conversationId, message.conversationId), eq(participant.userId, me.id), sql`${message.id} > ${participant.historyFrom}`);
 
   const text = sql`${message.body}->>'text'`;
   const vec = sql`to_tsvector('german', ${text})`;
@@ -65,8 +65,9 @@ export async function search(f: SearchFilters): Promise<SearchResult> {
         .orderBy(desc(message.id))
         .limit(10) : [],
       // Filters narrow messages; people only match the text. Self excluded: no DM with yourself.
-      q ? tx.select({ id: user.id, name: user.name, email: user.email }).from(user)
-        .where(and(eq(user.status, 'active'), ne(user.id, me.id), or(ilike(user.name, like), ilike(user.email, like))))
+      // Guests find no people, and nobody finds guests (no DMs with them).
+      q && me.role !== 'guest' ? tx.select({ id: user.id, name: user.name, email: user.email }).from(user)
+        .where(and(eq(user.status, 'active'), ne(user.role, 'guest'), ne(user.id, me.id), or(ilike(user.name, like), ilike(user.email, like))))
         .orderBy(user.name)
         .limit(8) : [],
     ]);

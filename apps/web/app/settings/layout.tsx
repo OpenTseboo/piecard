@@ -18,6 +18,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
         {me.role === 'admin' && <>
           <div className="section-label" style={{ margin: '16px 0 4px' }}>{t('settings.workspaceAdmin')}</div>
           <SettingsLink href="/settings/accounts">{t('settings.accounts')}</SettingsLink>
+          <SettingsLink href="/settings/guests">{t('settings.guests')}</SettingsLink>
         </>}
       </nav>
       {children}

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, index, integer, jsonb, pgPolicy, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { type AnyPgColumn, bigint, boolean, index, integer, jsonb, pgPolicy, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 // Every content table carries workspace_id and this policy. The app connects as piecard_app
 // (no owner, no superuser) and sets app.workspace_id per transaction (lib/db.ts withTenant).
@@ -26,7 +26,7 @@ export const user = pgTable('user', {
   workspaceId: workspaceId(),
   email: text().notNull(), // stored lowercase
   name: text().notNull(),
-  role: text({ enum: ['admin', 'member'] }).notNull().default('member'),
+  role: text({ enum: ['admin', 'member', 'guest'] }).notNull().default('member'),
   status: text({ enum: ['invited', 'active', 'disabled'] }).notNull().default('invited'),
   passwordHash: text(),
   totpSecret: text(),
@@ -34,6 +34,10 @@ export const user = pgTable('user', {
   lastActiveAt: ts(),
   readReceipts: boolean().notNull().default(true), // off: sends none and sees none
   quickReactions: jsonb().$type<string[]>(),
+  // Guests (role guest) are accounts too, so sessions, messages and calls work unchanged. Call-only guests get a
+  // placeholder e-mail. status invited = waiting room, active = admitted, disabled = declined, revoked or call over.
+  inviteLinkId: uuid().references((): AnyPgColumn => inviteLink.id, { onDelete: 'set null' }),
+  company: text(),
   createdAt: ts().notNull().defaultNow(),
 }, (t) => [unique().on(t.workspaceId, t.email), tenant()]);
 
@@ -65,7 +69,8 @@ export const participant = pgTable('participant', {
   workspaceId: workspaceId(),
   conversationId: uuid().notNull().references(() => conversation.id, { onDelete: 'cascade' }),
   userId: uuid().notNull().references(() => user.id, { onDelete: 'cascade' }),
-  role: text({ enum: ['admin', 'member'] }).notNull().default('member'),
+  role: text({ enum: ['admin', 'member', 'guest', 'call_guest'] }).notNull().default('member'), // call_guest: only while the call runs
+  historyFrom: bigint({ mode: 'number' }).notNull().default(0), // sees only messages with a higher id (guests without history)
   lastReadMessageId: bigint({ mode: 'number' }).notNull().default(0),
   lastReadAt: ts(),
 }, (t) => [primaryKey({ columns: [t.conversationId, t.userId] }), index().on(t.userId), tenant()]);
@@ -128,3 +133,35 @@ export const call = pgTable('call', {
   startedAt: ts().notNull().defaultNow(),
   endedAt: ts(),
 }, (t) => [uniqueIndex('call_running').on(t.conversationId).where(sql`ended_at is null`), tenant()]);
+
+// Guest links. The token is not stored: it is an HMAC of the id (lib/guests.ts), so the link can be copied again later.
+// callId: valid only while this call runs ("only this call"). expiresAt null: until revoked. maxUses null: unlimited.
+export const inviteLink = pgTable('invite_link', {
+  id: uuid().primaryKey().defaultRandom(),
+  workspaceId: workspaceId(),
+  conversationId: uuid().notNull().references(() => conversation.id, { onDelete: 'cascade' }),
+  createdBy: uuid().references((): AnyPgColumn => user.id, { onDelete: 'set null' }),
+  tokenHash: text().notNull().unique(),
+  label: text(), // e-mail of a personal invite
+  scope: text({ enum: ['call', 'room'] }).notNull(),
+  callId: uuid().references(() => call.id, { onDelete: 'cascade' }),
+  expiresAt: ts(),
+  maxUses: integer(),
+  uses: integer().notNull().default(0),
+  waitingRoom: boolean().notNull().default(true),
+  allowDraw: boolean().notNull().default(true),
+  allowScreenshare: boolean().notNull().default(false),
+  passcodeHash: text(),
+  revokedAt: ts(),
+  createdAt: ts().notNull().defaultNow(),
+}, (t) => [index().on(t.conversationId), tenant()]);
+
+// For admins: links created and revoked, guests admitted.
+export const auditLog = pgTable('audit_log', {
+  id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  workspaceId: workspaceId(),
+  actorId: uuid().references(() => user.id, { onDelete: 'set null' }), // null: the link let the guest in (no waiting room)
+  action: text({ enum: ['link_created', 'link_revoked', 'guest_admitted'] }).notNull(),
+  target: text().notNull(), // human-readable: room and link or guest name
+  createdAt: ts().notNull().defaultNow(),
+}, (t) => [index().on(t.workspaceId, t.createdAt), tenant()]);

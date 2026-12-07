@@ -1,8 +1,9 @@
 // Calls on LiveKit. The web app is the only place that knows who may join: it signs room tokens,
 // keeps call.participants up to date from the LiveKit webhook and fans changes out via Redis.
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
+import { AccessToken, RoomServiceClient, TrackSource } from 'livekit-server-sdk';
 import { withTenant, type Tx } from './db';
+import { dropCallGuests } from './guests';
 import { publish } from './redis';
 import { call, participant, user } from './schema';
 
@@ -22,12 +23,18 @@ export const parseRoom = (name: string) => {
 const env = () => ({ key: process.env.LIVEKIT_API_KEY!, secret: process.env.LIVEKIT_API_SECRET! });
 export const roomService = () => new RoomServiceClient(process.env.LIVEKIT_URL!, env().key, env().secret);
 
-export async function roomToken(c: { workspaceId: string; id: string }, me: { id: string; name: string }, admin: boolean) {
+export type GuestRights = { company: string | null; draw: boolean; screenshare: boolean };
+
+// Attributes are signed: others trust admin for "clear all drawings" and guest/draw for the badge and for
+// dropping strokes of guests without the right. Guests may publish only what their link allows, and their
+// token is short-lived (LiveKit refreshes it while connected), so a removed guest cannot reuse it.
+export async function roomToken(c: { workspaceId: string; id: string }, me: { id: string; name: string }, admin: boolean, guest?: GuestRights) {
   const at = new AccessToken(env().key, env().secret, {
-    identity: me.id, name: me.name, ttl: '12h',
-    attributes: { admin: admin ? '1' : '' }, // signed: others trust it for "clear all drawings"
+    identity: me.id, name: me.name, ttl: guest ? '2m' : '12h',
+    attributes: guest ? { admin: '', guest: '1', company: guest.company ?? '', draw: guest.draw ? '1' : '' } : { admin: admin ? '1' : '' },
   });
-  at.addGrant({ roomJoin: true, room: roomName(c), canPublish: true, canSubscribe: true, canPublishData: true, canUpdateOwnMetadata: true });
+  const sources = guest && [TrackSource.CAMERA, TrackSource.MICROPHONE, ...(guest.screenshare ? [TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO] : [])];
+  at.addGrant({ roomJoin: true, room: roomName(c), canPublish: true, canSubscribe: true, canPublishData: true, canUpdateOwnMetadata: true, ...(sources && { canPublishSources: sources }) });
   return at.toJwt();
 }
 
@@ -65,11 +72,16 @@ export async function syncCall(workspaceId: string, callId: string, event: 'part
     } else return null;
     const [now] = await tx.select().from(call).where(eq(call.id, row.id));
     // Last one out ends the call; LiveKit closes the empty room on its own.
-    if (!now.endedAt && !now.participants.length && event === 'participant_left') await tx.update(call).set({ endedAt: new Date() }).where(eq(call.id, row.id));
+    const ended = !!now.endedAt || (!now.participants.length && event === 'participant_left');
+    if (!now.endedAt && ended) await tx.update(call).set({ endedAt: new Date() }).where(eq(call.id, row.id));
+    // Call-only guests go with the call, or when they hang up.
+    const dropped = ended ? await dropCallGuests(tx, row.conversationId, row.id)
+      : event === 'participant_left' && who ? await dropCallGuests(tx, row.conversationId, row.id, who) : null;
     const [dto] = await runningCalls(tx, [row.conversationId]);
-    return { conversationId: row.conversationId, dto: dto?.id === row.id ? dto : null, members: await memberIds(tx, row.conversationId) };
+    return { conversationId: row.conversationId, dto: dto?.id === row.id ? dto : null, members: await memberIds(tx, row.conversationId), key: !ended && dropped?.key };
   });
   if (!res) return;
+  if (res.key) await publish(workspaceId, res.members, { type: 'callKey', callId, key: res.key });
   await publish(workspaceId, res.members, { type: 'call', conversationId: res.conversationId, call: res.dto });
   if (event === 'participant_joined' && who) await publish(workspaceId, [who], { type: 'ringStop', callId }); // answered: stop on all my devices
 }

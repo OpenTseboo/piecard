@@ -1,12 +1,13 @@
 import { redirect } from 'next/navigation';
 import { Logo } from '@/components/ui';
-import { getSession } from '@/lib/auth';
+import { getSession, sessionAccount } from '@/lib/auth';
 import { getT } from '@/lib/i18n-server';
 import { getWorkspace } from '@/lib/tenant';
 import { LoginForm } from './LoginForm';
 
 export default async function LoginPage() {
   if ((await getSession())?.session.mfaPassed) redirect('/');
+  if ((await sessionAccount())?.user.role === 'guest') redirect('/j/done'); // a call guest after the call
   const [ws, t] = [await getWorkspace(), await getT()];
   return (
     <main className="auth">

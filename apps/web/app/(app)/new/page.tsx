@@ -1,4 +1,5 @@
 import { and, asc, eq, ne } from 'drizzle-orm';
+import { notFound } from 'next/navigation';
 import { Avatar } from '@/components/ui';
 import { requireUser } from '@/lib/auth';
 import { withTenant } from '@/lib/db';
@@ -9,10 +10,11 @@ import { createConversation } from '../actions';
 
 export default async function NewConversation({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { user: me, workspace: ws } = await requireUser();
+  if (me.role === 'guest') notFound();
   const { error } = await searchParams;
   const t = await getT();
   const people = await withTenant(ws.id, (tx) => tx.select({ id: user.id, name: user.name, email: user.email }).from(user)
-    .where(and(eq(user.status, 'active'), ne(user.id, me.id))).orderBy(asc(user.name)));
+    .where(and(eq(user.status, 'active'), ne(user.id, me.id), ne(user.role, 'guest'))).orderBy(asc(user.name)));
   return (
     <main className="main">
       <div className="page" style={{ maxWidth: 640 }}>

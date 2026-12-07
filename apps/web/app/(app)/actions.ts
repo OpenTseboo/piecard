@@ -5,9 +5,10 @@ import { requireUser } from '@/lib/auth';
 import { getMessage, isParticipant, listMessages } from '@/lib/chat';
 import { withTenant, type Tx } from '@/lib/db';
 import { removeFiles } from '@/lib/files';
-import { canAddMembers, canEditRoom, kindFor, validateNewConversation } from '@/lib/permissions';
+import { canAddMembers, canCreateConversation, canEditRoom, kindFor, validateNewConversation } from '@/lib/permissions';
 import { publish, realtimeToken as issueRt } from '@/lib/redis';
-import { attachment, conversation, message, participant, reaction, user } from '@/lib/schema';
+import { attachment, conversation, inviteLink, message, participant, reaction, user } from '@/lib/schema';
+import { disableGuests } from '@/lib/guests';
 
 export async function realtimeToken() {
   const s = await requireUser();
@@ -19,9 +20,9 @@ const memberIds = async (tx: Tx, conversationId: string) =>
 
 export type SendOpts = { replyToId?: number; threadRootId?: number; alsoInChannel?: boolean; attachmentIds?: string[] };
 
-// Message ids from the client must belong to this conversation.
-const inConversation = async (tx: Tx, conversationId: string, id: number) =>
-  !!(await tx.select({ id: message.id }).from(message).where(and(eq(message.id, id), eq(message.conversationId, conversationId))))[0];
+// Message ids from the client must belong to this conversation and be visible to me (guests without history).
+const inConversation = async (tx: Tx, conversationId: string, id: number, floor: number) =>
+  id > floor && !!(await tx.select({ id: message.id }).from(message).where(and(eq(message.id, id), eq(message.conversationId, conversationId))))[0];
 
 export async function sendMessage(conversationId: string, clientId: string, text: string, opts: SendOpts = {}) {
   const { user: me, workspace: ws } = await requireUser();
@@ -29,8 +30,9 @@ export async function sendMessage(conversationId: string, clientId: string, text
   const attachmentIds = (opts.attachmentIds ?? []).slice(0, 20);
   if ((!text && !attachmentIds.length) || text.length > 20_000 || !clientId) throw new Error('invalid message');
   const res = await withTenant(ws.id, async (tx) => {
-    if (!(await isParticipant(tx, conversationId, me.id))) throw new Error('not a participant');
-    for (const id of [opts.replyToId, opts.threadRootId]) if (id && !(await inConversation(tx, conversationId, id))) throw new Error('invalid reference');
+    const p = await isParticipant(tx, conversationId, me.id);
+    if (!p) throw new Error('not a participant');
+    for (const id of [opts.replyToId, opts.threadRootId]) if (id && !(await inConversation(tx, conversationId, id, p.historyFrom))) throw new Error('invalid reference');
     const [row] = await tx.insert(message).values({
       workspaceId: ws.id, conversationId, authorId: me.id, clientId, body: { text },
       replyToId: opts.replyToId ?? null, threadRootId: opts.threadRootId ?? null, alsoInChannel: !!(opts.threadRootId && opts.alsoInChannel),
@@ -106,7 +108,8 @@ export async function toggleReaction(id: number, emoji: string) {
   if (!emoji || emoji.length > 16) throw new Error('invalid emoji');
   await push(await withTenant(ws.id, async (tx) => {
     const [m] = await tx.select().from(message).where(and(eq(message.id, id), isNull(message.deletedAt)));
-    if (!m || !(await isParticipant(tx, m.conversationId, me.id))) throw new Error('forbidden');
+    const p = m && await isParticipant(tx, m.conversationId, me.id);
+    if (!p || id <= p.historyFrom) throw new Error('forbidden');
     const gone = await tx.delete(reaction).where(and(eq(reaction.messageId, id), eq(reaction.userId, me.id), eq(reaction.emoji, emoji))).returning();
     if (!gone.length) await tx.insert(reaction).values({ workspaceId: ws.id, messageId: id, userId: me.id, emoji }).onConflictDoNothing();
     return changed(tx, ws.id, id);
@@ -116,8 +119,9 @@ export async function toggleReaction(id: number, emoji: string) {
 export async function fetchMessages(conversationId: string, opts: { before?: number; after?: number; from?: number; thread?: number }) {
   const { user: me, workspace: ws } = await requireUser();
   return withTenant(ws.id, async (tx) => {
-    if (!(await isParticipant(tx, conversationId, me.id))) throw new Error('not a participant');
-    return listMessages(tx, conversationId, opts);
+    const p = await isParticipant(tx, conversationId, me.id);
+    if (!p) throw new Error('not a participant');
+    return listMessages(tx, conversationId, { ...opts, floor: p.historyFrom });
   });
 }
 
@@ -135,12 +139,13 @@ export async function markRead(conversationId: string, messageId: number) {
   if (res) await publish(ws.id, res.ids, { type: 'read', conversationId, userId: me.id, messageId, at: res.at });
 }
 
-// Only active accounts of this workspace (RLS) can be added.
+// Only active members of this workspace (RLS) can be added: guests come in through links only.
 const activeUsers = async (tx: Tx, ids: string[]) =>
-  ids.length ? (await tx.select({ id: user.id }).from(user).where(and(inArray(user.id, ids), eq(user.status, 'active')))).map((r) => r.id) : [];
+  ids.length ? (await tx.select({ id: user.id }).from(user).where(and(inArray(user.id, ids), eq(user.status, 'active'), ne(user.role, 'guest')))).map((r) => r.id) : [];
 
 export async function createConversation(form: FormData) {
   const { user: me, workspace: ws } = await requireUser();
+  if (!canCreateConversation(me.role)) throw new Error('forbidden');
   const name = String(form.get('name') ?? '').trim() || null;
   const description = String(form.get('description') ?? '').trim() || null;
   const id = await withTenant(ws.id, async (tx) => {
@@ -195,6 +200,11 @@ export async function setGuestsAllowed(conversationId: string, form: FormData) {
   const allowed = form.get('allowed') === 'on';
   const ids = await withTenant(s.workspace.id, async (tx) => {
     await tx.update(conversation).set({ kind: allowed ? 'guest_room' : 'group' }).where(eq(conversation.id, conversationId));
+    if (!allowed) { // no more guests: links stop working, guests are signed out
+      await tx.update(inviteLink).set({ revokedAt: new Date() }).where(and(eq(inviteLink.conversationId, conversationId), isNull(inviteLink.revokedAt)));
+      await disableGuests(tx, (await tx.select({ id: user.id }).from(user).innerJoin(inviteLink, eq(inviteLink.id, user.inviteLinkId))
+        .where(eq(inviteLink.conversationId, conversationId))).map((g) => g.id));
+    }
     return memberIds(tx, conversationId);
   });
   await publish(s.workspace.id, ids, { type: 'conversation', conversationId });

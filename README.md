@@ -1,6 +1,6 @@
 # PieCard
 
-Team-Chat, mandantenfähig: jeder Tenant hat eine eigene Domain, der Host-Header wählt den Workspace. Stand: Meilenstein M3. M1: Tenants, Auth, Kontoverwaltung, Unterhaltungen, Echtzeit-Nachrichten, Sidebar, Hell/Dunkel. M2: Antwort mit Zitat, Reaktionen, Threads, Anhänge, Sprachnachrichten mit Transkript, Gelesen-Status, Suche (⌘K), Bearbeiten/Löschen. M3: Audio-/Video-Calls über LiveKit mit E2EE, Klingeln mit Ablehnen per Nachricht, Bildschirmfreigabe, gemeinsames Malen auf dem geteilten Bildschirm, Chat im Call, Moderation.
+Team-Chat, mandantenfähig: jeder Tenant hat eine eigene Domain, der Host-Header wählt den Workspace. Stand: Meilenstein M4. M1: Tenants, Auth, Kontoverwaltung, Unterhaltungen, Echtzeit-Nachrichten, Sidebar, Hell/Dunkel. M2: Antwort mit Zitat, Reaktionen, Threads, Anhänge, Sprachnachrichten mit Transkript, Gelesen-Status, Suche (⌘K), Bearbeiten/Löschen. M3: Audio-/Video-Calls über LiveKit mit E2EE, Klingeln mit Ablehnen per Nachricht, Bildschirmfreigabe, gemeinsames Malen auf dem geteilten Bildschirm, Chat im Call, Moderation. M4: Gast-Links (nur Call oder Call + Raum, Gültigkeit, Nutzungen, Passcode, per E-Mail), Beitritt im Browser ohne Konto, Warteraum mit Zulassen/Ablehnen, Gast-Konten für Räume, Gast-Richtlinie und Protokoll unter Einstellungen → Gäste.
 
 ## Setup
 
@@ -63,13 +63,18 @@ Das Image baut `.github/workflows/image.yml` bei jedem Push auf `master`.
 - **Anhänge auf lokalem Volume statt S3.** `lib/files.ts` speichert unter `UPLOAD_DIR` (`<workspace>/<uuid>`); Transkription läuft per `after()` im Web-Prozess statt in einer Job-Queue.
 - **Emoji-Picker mit kuratierter Auswahl** (DE/EN-Stichwörter) statt vollem Unicode-Katalog, keine Dependency.
 - **Ungebundene Uploads** (hochgeladen, nie gesendet) werden noch nicht aufgeräumt; ein Transkript bleibt leer, wenn der Server mitten im Job neu startet.
-- **Gäste** zählen bis M4 als 0; Gästeräume lassen sich anlegen, Gast-Konten gibt es noch nicht.
-- **E2EE-Schlüssel pro Call ohne Rotation.** Reicht, solange nur Mitglieder teilnehmen; mit Gästen (M4) wird beim Verlassen rotiert.
+- **Gäste sind `user`-Zeilen mit Rolle `guest`,** keine eigene Tabelle. Status `invited` = im Warteraum, `active` = zugelassen, `disabled` = abgelehnt, widerrufen oder Call vorbei. Call-Gäste bekommen eine Platzhalter-Adresse (`guest-<id>@guest.invalid`), Raum-Gäste geben ihre E-Mail an und erhalten einen Login-Link (7 Tage). Im Raum: Teilnehmer-Rolle `guest` bzw. `call_guest` (nur für die Dauer des Calls) und `participant.history_from` als Untergrenze für sichtbare Nachrichten.
+- **Link-Token = HMAC(`REALTIME_SECRET`, Link-ID),** 128 bit; gespeichert wird nur der SHA-256. So lässt sich ein aktiver Link später erneut kopieren. Wer `REALTIME_SECRET` ändert, macht alle Gast-Links ungültig.
+- **E2EE-Schlüssel rotiert nur, wenn ein Call-Gast geht** (oder der Call endet), nicht bei jedem Beitritt. Ein Gast, der neu dazukommt, bekommt den laufenden Schlüssel; Verlauf vor dem Beitritt gibt es im Call nicht.
+- **Ein kurzer Verbindungsabbruch wirft Call-Gäste raus** (das Verlassen-Webhook deaktiviert sie); sie brauchen dann einen neuen Link.
+- **Warteraum nur bei laufendem Call.** Ohne Call kann niemand hereinlassen; Raum-Links ohne Warteraum funktionieren auch ohne Call.
+- **Zitiert ein Mitglied eine alte Nachricht,** sieht ein Raum-Gast ohne Verlaufsrecht den Ausschnitt im Zitat.
+- **TODO Gäste aufräumen:** Gast-Daten 30 Tage nach Ende löschen und Nachrichten als „Ehemaliger Gast“ anzeigen; ein zurückkehrender Raum-Gast braucht bisher eine neue Adresse.
 - **Kein Hintergrund-Weichzeichner.** `@livekit/track-processors` lädt MediaPipe vom CDN; kommt mit eigenem Hosting der Modelle.
 - **Freigabe zeigt „Bildschirm“ statt Fenstertitel.** Browser geben den Titel nicht heraus.
 - **Klingelton synthetisch** (WebAudio), keine Audiodatei; Auswahl folgt mit den Einstellungen.
 - **Klingel-Timeout (45 s) per `after()` im Web-Prozess** statt Job-Queue; ein Neustart in dem Fenster lässt den verpassten Anruf aus.
 - **Markierungen sieht der Teilende nur in der PieCard-Vorschau,** nicht auf seinem echten Bildschirm (dafür bräuchte es die Desktop-App).
-- **„Gast einladen“ im Call deaktiviert** bis M4. Mobile und Desktop-Teile des Call-Screens folgen mit den jeweiligen Apps.
+- **Mobile und Desktop-Teile des Call-Screens** folgen mit den jeweiligen Apps.
 - **TODO Anhänge aufräumen:** Ein Job löscht Uploads ohne `message_id`, die älter als 24 h sind (DB-Zeile und Datei unter `UPLOAD_DIR`), und stößt Transkripte erneut an, die nach einem Neustart auf `null` hängen geblieben sind.
 - **Später:** weitere Settings-Bereiche, Markdown, Entwürfe, Tipp-Indikator, Präsenz, TOTP-Replay-Schutz.

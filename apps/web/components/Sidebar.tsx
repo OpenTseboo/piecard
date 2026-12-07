@@ -8,7 +8,7 @@ import { useRealtime } from './Realtime';
 import { Search } from './Search';
 import { Avatar, Icon } from './ui';
 
-export function Sidebar({ workspaceName, me, items: initial }: { workspaceName: string; me: string; items: Conv[] }) {
+export function Sidebar({ workspaceName, me, items: initial, canCreate }: { workspaceName: string; me: string; items: Conv[]; canCreate: boolean }) {
   const t = useT();
   const router = useRouter();
   const active = usePathname().match(/^\/c\/([^/]+)/)?.[1];
@@ -55,7 +55,7 @@ export function Sidebar({ workspaceName, me, items: initial }: { workspaceName: 
     <aside className="sidebar" aria-label={t('sidebar.label')}>
       <div className="sidebar-head">
         <span>{workspaceName}</span>
-        <Link href="/new" className="icon-btn raised" aria-label={t('sidebar.new')}><Icon name="edit" /></Link>
+        {canCreate && <Link href="/new" className="icon-btn raised" aria-label={t('sidebar.new')}><Icon name="edit" /></Link>}
       </div>
       <Search items={items} />
       <nav className="sidebar-list">

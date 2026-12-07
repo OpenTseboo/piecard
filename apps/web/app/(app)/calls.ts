@@ -7,9 +7,11 @@ import { requireUser } from '@/lib/auth';
 import { getMessage, getMyConversations } from '@/lib/chat';
 import { memberIds, MAX_PARTICIPANTS, RING_MS, roomName, roomService, roomToken, runningCalls, syncCall } from '@/lib/calls';
 import { withTenant } from '@/lib/db';
-import { canModerateCall } from '@/lib/permissions';
+import { linkName, waitingGuests } from '@/lib/guests';
+import { getT } from '@/lib/i18n-server';
+import { canInviteGuests, canModerateCall, canStartCall } from '@/lib/permissions';
 import { publish } from '@/lib/redis';
-import { call, conversation, message } from '@/lib/schema';
+import { call, conversation, inviteLink, message } from '@/lib/schema';
 import { sendMessage } from './actions';
 
 async function myConversation(id: string) {
@@ -23,6 +25,7 @@ async function myConversation(id: string) {
 // groups and rooms only show the banner unless ringAll.
 export async function startCall(conversationId: string, opts: { video: boolean; ringAll?: boolean }) {
   const { user: me, workspace: ws, c } = await myConversation(conversationId);
+  if (!canStartCall({ wsRole: me.role, roomRole: c.myRole })) throw new Error('forbidden');
   const { row, created, members } = await withTenant(ws.id, async (tx) => {
     const [created] = await tx.insert(call).values({ workspaceId: ws.id, conversationId, startedBy: me.id, e2eeKey: randomBytes(32).toString('base64url') })
       .onConflictDoNothing().returning();
@@ -65,10 +68,20 @@ export async function joinInfo(callId: string) {
   const [row] = await withTenant(ws.id, (tx) => tx.select().from(call).where(and(eq(call.id, callId), isNull(call.endedAt))));
   if (!row) return null;
   const { c } = await myConversation(row.conversationId);
-  const moderator = canModerateCall({ wsRole: me.role, roomRole: c.myRole }, row.startedBy === me.id);
+  const m = { wsRole: me.role, roomRole: c.myRole };
+  const moderator = canModerateCall(m, row.startedBy === me.id);
+  const t = await getT();
+  // Guests get the rights of their link; moderators see who is waiting.
+  const [link, waiting] = await withTenant(ws.id, async (tx) => [
+    me.inviteLinkId ? (await tx.select().from(inviteLink).where(eq(inviteLink.id, me.inviteLinkId)))[0] : undefined,
+    moderator ? await waitingGuests(tx, row.conversationId) : [],
+  ] as const);
+  const guest = me.role === 'guest' ? { company: me.company, draw: !!link?.allowDraw, screenshare: !!link?.allowScreenshare } : undefined;
   return {
-    url: process.env.LIVEKIT_PUBLIC_URL!, token: await roomToken(row, me, moderator), key: row.e2eeKey,
+    url: process.env.LIVEKIT_PUBLIC_URL!, token: await roomToken(row, me, moderator, guest), key: row.e2eeKey,
     callId: row.id, conversationId: row.conversationId, startedAt: row.startedAt.toISOString(), moderator,
+    guest: guest ? { ...guest, room: c.myRole === 'guest' } : null, canInvite: canInviteGuests(c.kind, m),
+    waiting: waiting.map((g) => ({ id: g.id, name: g.name, company: g.company, link: linkName(g, t) })),
   };
 }
 

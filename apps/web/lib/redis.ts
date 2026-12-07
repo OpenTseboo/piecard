@@ -16,7 +16,12 @@ export type RtEvent =
   | { type: 'call'; conversationId: string; call: CallDto | null } // started, someone joined/left, ended
   | { type: 'ring'; call: CallDto; title: string; from: { id: string; name: string }; video: boolean }
   | { type: 'ringStop'; callId: string } // answered on another device, declined, or timed out
-  | { type: 'declined'; callId: string; name: string; text?: string };
+  | { type: 'declined'; callId: string; name: string; text?: string }
+  | { type: 'knock'; callId: string; guest: Knock } // a guest waits; moderators in the call see it
+  | { type: 'knockDone'; callId: string; guestId: string } // admitted, declined, cancelled or timed out
+  | { type: 'callKey'; callId: string; key: string }; // E2EE key rotated after a guest left
+
+export type Knock = { id: string; name: string; company: string | null; link: string };
 
 export type AttachmentDto = {
   id: string; kind: 'file' | 'image' | 'voice'; name: string; mime: string; size: number;
@@ -24,7 +29,7 @@ export type AttachmentDto = {
 };
 
 export type MessageDto = {
-  id: number; conversationId: string; authorId: string; authorName: string; clientId: string; text: string; createdAt: string;
+  id: number; conversationId: string; authorId: string; authorName: string; authorGuest: string | null; clientId: string; text: string; createdAt: string;
   editedAt: string | null; deleted: boolean;
   replyTo: { id: number; authorName: string; text: string; deleted: boolean; attachment: AttachmentDto | null } | null;
   threadRootId: number | null; alsoInChannel: boolean;

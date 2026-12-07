@@ -66,7 +66,7 @@ export async function accountAction(form: FormData) {
   const targetId = String(form.get('userId'));
   const result = await withTenant(ws.id, async (tx) => {
     const [target] = await tx.select().from(user).where(eq(user.id, targetId));
-    if (!target) return 'forbidden';
+    if (!target || target.role === 'guest') return 'forbidden';
     const [{ n }] = await tx.select({ n: count() }).from(user).where(and(eq(user.role, 'admin'), eq(user.status, 'active')));
     const err = canChangeAccount(me, target, action, n);
     if (err) return err;

@@ -3,37 +3,41 @@ import { cache } from 'react';
 import { requireUser } from './auth';
 import { runningCalls, type CallDto } from './calls';
 import { withTenant, type Tx } from './db';
-import type { Kind } from './permissions';
+import type { Kind, RoomRole } from './permissions';
 import type { AttachmentDto, MessageDto } from './redis';
 import { attachment, conversation, message, participant, reaction, user } from './schema';
 
 export type Conv = {
   id: string; kind: Kind; name: string | null; description: string | null; title: string;
-  myRole: 'admin' | 'member'; unread: number;
-  members: { id: string; name: string; role: 'admin' | 'member' }[];
+  myRole: RoomRole; unread: number;
+  historyFrom: number; // I see only messages after this id (guests without history)
+  members: { id: string; name: string; role: RoomRole; guest: string | null }[]; // guest: company ('' without) for guests
   call: CallDto | null; // running call: LIVE badge, banner
 };
 
 const firstName = (n: string) => n.split(' ')[0];
+// Company of a guest ('' without one), null for members: the "Guest · <company>" badge.
+const guestLabel = sql<string | null>`case when ${user.role} = 'guest' then coalesce(${user.company}, '') end`;
 
 // Only conversations the user takes part in: the participant join is the membership check.
 export async function listConversations(tx: Tx, me: string): Promise<Conv[]> {
   const rows = await tx.select({
     c: conversation,
     myRole: participant.role,
+    historyFrom: participant.historyFrom,
     unread: sql<number>`(select count(*)::int from message m where m.conversation_id = "conversation"."id" and m.id > "participant"."last_read_message_id" and m.author_id <> ${me} and m.deleted_at is null and (m.thread_root_id is null or m.also_in_channel))`,
   }).from(participant).innerJoin(conversation, eq(conversation.id, participant.conversationId))
     .where(eq(participant.userId, me)).orderBy(desc(conversation.lastMessageAt));
   if (!rows.length) return [];
-  const members = await tx.select({ conversationId: participant.conversationId, id: user.id, name: user.name, role: participant.role })
+  const members = await tx.select({ conversationId: participant.conversationId, id: user.id, name: user.name, role: participant.role, guest: guestLabel })
     .from(participant).innerJoin(user, eq(user.id, participant.userId))
     .where(inArray(participant.conversationId, rows.map((r) => r.c.id))).orderBy(asc(user.name));
   const calls = await runningCalls(tx, rows.map((r) => r.c.id));
-  return rows.map(({ c, myRole, unread }) => {
+  return rows.map(({ c, myRole, historyFrom, unread }) => {
     const m = members.filter((x) => x.conversationId === c.id);
     const others = m.filter((x) => x.id !== me);
     const title = c.name ?? (c.kind === 'dm' ? others[0]?.name ?? '?' : others.map((x) => firstName(x.name)).join(', '));
-    return { id: c.id, kind: c.kind, name: c.name, description: c.description, title, myRole, unread, members: m, call: calls.find((x) => x.conversationId === c.id) ?? null };
+    return { id: c.id, kind: c.kind, name: c.name, description: c.description, title, myRole, historyFrom, unread, members: m, call: calls.find((x) => x.conversationId === c.id) ?? null };
   });
 }
 
@@ -52,7 +56,7 @@ const attDto = (a: typeof attachment.$inferSelect): AttachmentDto => ({
 });
 
 // Message rows → DTOs with reactions, attachments, quoted message and thread stats, in five batched queries.
-async function hydrate(tx: Tx, rows: { m: typeof message.$inferSelect; name: string }[]): Promise<MessageDto[]> {
+async function hydrate(tx: Tx, rows: { m: typeof message.$inferSelect; name: string; guest: string | null }[]): Promise<MessageDto[]> {
   if (!rows.length) return [];
   const ids = rows.map((r) => r.m.id);
   const replyIds = [...new Set(rows.map((r) => r.m.replyToId).filter((x): x is number => !!x))];
@@ -70,7 +74,7 @@ async function hydrate(tx: Tx, rows: { m: typeof message.$inferSelect; name: str
   const missing = [...new Set(threads.flatMap((t) => t.authors))].filter((id) => !names.has(id));
   if (missing.length) for (const u of await tx.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, missing))) names.set(u.id, u.name);
 
-  return rows.map(({ m, name }) => {
+  return rows.map(({ m, name, guest }) => {
     const reactions: MessageDto['reactions'] = [];
     for (const r of reacts.filter((x) => x.messageId === m.id)) {
       const chip = reactions.find((c) => c.emoji === r.emoji);
@@ -80,7 +84,7 @@ async function hydrate(tx: Tx, rows: { m: typeof message.$inferSelect; name: str
     const t = threads.find((x) => x.root === m.id);
     const gone = !!m.deletedAt;
     return {
-      id: m.id, conversationId: m.conversationId, authorId: m.authorId, authorName: name, clientId: m.clientId,
+      id: m.id, conversationId: m.conversationId, authorId: m.authorId, authorName: name, authorGuest: guest, clientId: m.clientId,
       text: gone ? '' : m.body.text, createdAt: m.createdAt.toISOString(), editedAt: m.editedAt?.toISOString() ?? null, deleted: gone,
       replyTo: q ? {
         id: q.m.id, authorName: q.name, deleted: !!q.m.deletedAt, text: q.m.deletedAt ? '' : q.m.body.text.split('\n')[0].slice(0, 200),
@@ -95,7 +99,7 @@ async function hydrate(tx: Tx, rows: { m: typeof message.$inferSelect; name: str
   });
 }
 
-const selectRows = (tx: Tx) => tx.select({ m: message, name: user.name }).from(message).innerJoin(user, eq(user.id, message.authorId));
+const selectRows = (tx: Tx) => tx.select({ m: message, name: user.name, guest: guestLabel }).from(message).innerJoin(user, eq(user.id, message.authorId));
 
 export async function getMessage(tx: Tx, id: number) {
   const [dto] = await hydrate(tx, await selectRows(tx).where(eq(message.id, id)));
@@ -108,8 +112,9 @@ export const PAGE = 50;
 //   before: PAGE older ones · after: everything newer (catch-up after reconnect)
 //   from: PAGE before this id and everything from it on (jump to a message: search, quote)
 //   thread: root plus all its replies
-export async function listMessages(tx: Tx, conversationId: string, opts: { before?: number; after?: number; from?: number; thread?: number } = {}) {
-  const conv = eq(message.conversationId, conversationId);
+//   floor: only ids above it (the reader's participant.historyFrom)
+export async function listMessages(tx: Tx, conversationId: string, opts: { before?: number; after?: number; from?: number; thread?: number; floor?: number } = {}) {
+  const conv = and(eq(message.conversationId, conversationId), opts.floor ? gt(message.id, opts.floor) : undefined);
   if (opts.thread) {
     return hydrate(tx, await selectRows(tx).where(and(conv, or(eq(message.id, opts.thread), eq(message.threadRootId, opts.thread)))).orderBy(asc(message.id)));
   }

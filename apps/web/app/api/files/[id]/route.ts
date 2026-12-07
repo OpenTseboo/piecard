@@ -19,7 +19,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const a = await withTenant(s.workspace.id, async (tx) => {
     const [a] = await tx.select().from(attachment).where(eq(attachment.id, id));
     if (!a) return null;
-    const ok = a.messageId === null ? a.uploaderId === s.user.id : !!(await isParticipant(tx, a.conversationId, s.user.id));
+    const p = a.messageId === null ? null : await isParticipant(tx, a.conversationId, s.user.id);
+    const ok = a.messageId === null ? a.uploaderId === s.user.id : !!p && a.messageId > p.historyFrom; // guests: not from before they joined
     return ok ? a : null;
   });
   const size = a && (await stat(filePath(a.storageKey)).catch(() => null))?.size;

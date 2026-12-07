@@ -40,7 +40,8 @@ export function Annotations({ room, shareKey, video, drawing, canClear, sharerId
   // Remote events, cursors, and the snapshot for late joiners (sent by the sharer).
   useEffect(() => {
     const onData = (payload: Uint8Array, p?: Participant, _k?: unknown, topic?: string) => {
-      if (!p) return;
+      // Guests draw only when their link allows it (the token carries draw=1).
+      if (!p || (p.attributes.guest === '1' && p.attributes.draw !== '1' && (topic === 'draw' || topic === 'cursor'))) return;
       if (topic === 'draw') { const ev = decode(payload); if (ev) setStrokes((s) => apply(s, ev, { id: p.identity, canClear: allowed(p) })); }
       if (topic === 'cursor') {
         try {

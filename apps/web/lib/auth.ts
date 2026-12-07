@@ -42,10 +42,20 @@ export async function findToken(tx: Tx, kind: 'invite' | 'magic', token: string)
 
 export const needsMfa = (u: { totpSecret: string | null; totpRequired: boolean }) => !!u.totpSecret || u.totpRequired;
 
-export async function startSession(workspaceId: string, userId: string, mfaPassed: boolean) {
+export async function startSession(workspaceId: string, userId: string, mfaPassed: boolean, ttlMs = 30 * DAY) {
   const userAgent = (await headers()).get('user-agent');
-  const token = await withTenant(workspaceId, (tx) => issueToken(tx, workspaceId, userId, 'session', 30 * DAY, { mfaPassed, userAgent }));
-  (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: (await origin()).startsWith('https:'), path: '/', maxAge: 30 * 86_400 });
+  const token = await withTenant(workspaceId, (tx) => issueToken(tx, workspaceId, userId, 'session', ttlMs, { mfaPassed, userAgent }));
+  (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: (await origin()).startsWith('https:'), path: '/', maxAge: Math.round(ttlMs / 1000) });
+}
+
+// The session's account in any status: a guest in the waiting room is not active yet.
+export async function sessionAccount() {
+  const token = (await cookies()).get(COOKIE)?.value;
+  if (!token) return null;
+  const workspace = await getWorkspace();
+  const [row] = await withTenant(workspace.id, (tx) => tx.select({ user }).from(authToken).innerJoin(user, eq(user.id, authToken.userId))
+    .where(and(eq(authToken.tokenHash, hashToken(token)), eq(authToken.kind, 'session'), gt(authToken.expiresAt, new Date()))));
+  return row ? { user: row.user, workspace } : null;
 }
 
 export async function endSession() {

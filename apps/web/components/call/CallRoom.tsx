@@ -7,9 +7,11 @@ import {
   type Participant, type RemoteTrack,
 } from 'livekit-client';
 import { leaveCall, moderateCall, type joinInfo } from '@/app/(app)/calls';
+import { admitGuest } from '@/app/(app)/guests';
 import type { ReadState } from '@/lib/chat';
 import type { Kind } from '@/lib/permissions';
-import type { MessageDto } from '@/lib/redis';
+import type { Knock, MessageDto } from '@/lib/redis';
+import { InviteDialog } from '../InviteDialog';
 import { socketUrl } from '../Realtime';
 import { Conversation } from '../Conversation';
 import { useT } from '../I18n';
@@ -19,7 +21,7 @@ import { Annotations } from './Annotations';
 import { useElapsed } from './CallBanner';
 
 type Info = NonNullable<Awaited<ReturnType<typeof joinInfo>>>;
-type Me = { id: string; name: string };
+type Me = { id: string; name: string; guest?: string | null };
 type State = 'connecting' | 'live' | 'ended' | 'removed' | 'failed' | 'e2ee' | 'full' | 'left';
 type Float = { key: number; identity: string; emoji: string };
 
@@ -54,8 +56,13 @@ export function CallRoom({ info, me, title, kind, video, chat }: {
   const [mediaDenied, setMediaDenied] = useState(false);
   const [floats, setFloats] = useState<Float[]>([]);
   const [screenEl, setScreenEl] = useState<HTMLVideoElement | null>(null);
+  const [knocks, setKnocks] = useState<Knock[]>(info.waiting);
+  const [inviting, setInviting] = useState(false);
   const audioBox = useRef<HTMLDivElement>(null);
+  const keys = useRef<ExternalE2EEKeyProvider | null>(null);
   const elapsed = useElapsed(info.startedAt);
+  // Call-only guests have nothing to go back to.
+  const exit = info.guest && !info.guest.room ? '/j/done' : `/c/${info.conversationId}`;
 
   const float = (identity: string, emoji: string) => {
     const key = Math.random();
@@ -65,9 +72,14 @@ export function CallRoom({ info, me, title, kind, video, chat }: {
 
   useEffect(() => {
     if (!isE2EESupported()) { setState('e2ee'); return; }
-    const keyProvider = new ExternalE2EEKeyProvider();
+    const keyProvider = keys.current = new ExternalE2EEKeyProvider();
     const worker = new Worker(new URL('livekit-client/e2ee-worker', import.meta.url));
-    const r = new Room({ adaptiveStream: true, dynacast: true, encryption: { keyProvider, worker } });
+    // Devices picked on the guest page.
+    const pref = JSON.parse(sessionStorage.getItem('pc.media') ?? '{}') as { mic?: boolean; audio?: string; video?: string };
+    const r = new Room({
+      adaptiveStream: true, dynacast: true, encryption: { keyProvider, worker },
+      audioCaptureDefaults: { deviceId: pref.audio }, videoCaptureDefaults: { deviceId: pref.video },
+    });
     let gone = false;
     for (const e of RERENDER) r.on(e, rerender);
     r.on(RoomEvent.TrackSubscribed, (track: RemoteTrack) => {
@@ -92,7 +104,7 @@ export function CallRoom({ info, me, title, kind, video, chat }: {
         if (gone) return;
         setRoom(r);
         setState('live');
-        await r.localParticipant.setMicrophoneEnabled(true).catch(() => setMediaDenied(true));
+        if (pref.mic !== false) await r.localParticipant.setMicrophoneEnabled(true).catch(() => setMediaDenied(true));
         if (video) await r.localParticipant.setCameraEnabled(true).catch(() => setMediaDenied(true));
       } catch (e) {
         if (!gone) setState(/full/i.test(String(e)) ? 'full' : 'failed');
@@ -106,7 +118,15 @@ export function CallRoom({ info, me, title, kind, video, chat }: {
       setNotice(t('call.declined', { name: e.name }) + (e.text ? `: „${e.text}“` : ''));
       setTimeout(() => setNotice(null), 6000);
     }
+    // A guest left: everyone switches to the new key, so the guest cannot decrypt the rest.
+    if (e.type === 'callKey' && e.callId === info.callId) keys.current?.setKey(e.key);
+    if (e.type === 'knock' && e.callId === info.callId && info.moderator) setKnocks((l) => [...l.filter((k) => k.id !== e.guest.id), e.guest]);
+    if (e.type === 'knockDone' && e.callId === info.callId) setKnocks((l) => l.filter((k) => k.id !== e.guestId));
   });
+  const answer = (id: string, yes: boolean) => {
+    setKnocks((l) => l.filter((k) => k.id !== id));
+    admitGuest(info.callId, id, yes).catch(() => {});
+  };
 
   if (state !== 'live' || !room) {
     const msg = { connecting: 'call.connecting', ended: 'call.ended', removed: 'call.removed', failed: 'call.failed', e2ee: 'call.e2eeUnsupported', full: 'call.full', left: 'call.ended', live: 'call.connecting' } as const;
@@ -116,7 +136,7 @@ export function CallRoom({ info, me, title, kind, video, chat }: {
         {state !== 'connecting' && (
           <div className="row" style={{ gap: 8 }}>
             {(state === 'failed' || state === 'left') && <button className="btn" onClick={() => location.reload()}>{t('call.rejoin')}</button>}
-            <Link className="btn primary" href={`/c/${info.conversationId}`}>{t('call.toChat')}</Link>
+            <Link className="btn primary" href={exit}>{t('call.toChat')}</Link>
           </div>
         )}
       </main>
@@ -132,7 +152,7 @@ export function CallRoom({ info, me, title, kind, video, chat }: {
   const ringing = alone && (kind === 'dm' || kind === 'group_dm') && Date.now() - new Date(info.startedAt).getTime() < 45_000;
   const draw = drawing && !!share;
 
-  const leave = async () => { await room.disconnect(); await leaveCall(info.callId).catch(() => {}); router.push(`/c/${info.conversationId}`); };
+  const leave = async () => { await room.disconnect(); await leaveCall(info.callId).catch(() => {}); router.push(exit); };
   const toggleShare = async (force = false) => {
     if (lp.isScreenShareEnabled) return lp.setScreenShareEnabled(false);
     if (sharer && !force) return setReplace(sharer.name ?? '');
@@ -150,7 +170,7 @@ export function CallRoom({ info, me, title, kind, video, chat }: {
   return (
     <div className="call">
       <header className="call-head">
-        <Link href={`/c/${info.conversationId}`} onClick={() => { room.disconnect(); leaveCall(info.callId).catch(() => {}); }} className="icon-btn raised" aria-label={t('call.back')}><Icon name="back" /></Link>
+        <Link href={exit} onClick={() => { room.disconnect(); leaveCall(info.callId).catch(() => {}); }} className="icon-btn raised" aria-label={t('call.back')}><Icon name="back" /></Link>
         <div className="grow" style={{ minWidth: 220 }}>
           <h1>{title}</h1>
           <div className="muted" style={{ fontSize: 13 }}>
@@ -165,8 +185,15 @@ export function CallRoom({ info, me, title, kind, video, chat }: {
         </div>
       </header>
 
-      {(notice || replace !== null || mediaDenied || !room.canPlaybackAudio) && (
+      {(notice || replace !== null || mediaDenied || !room.canPlaybackAudio || knocks.length > 0) && (
         <div className="call-notices">
+          {knocks.map((k) => (
+            <div key={k.id} className="notice row knock" role="alertdialog" aria-label={k.name} style={{ gap: 8 }}>
+              <span className="grow">{t('knock.waiting', { name: k.company ? `${k.name} (${k.company})` : k.name, link: k.link })}</span>
+              <button className="btn small" onClick={() => answer(k.id, false)}>{t('knock.decline')}</button>
+              <button className="btn small live" onClick={() => answer(k.id, true)}>{t('knock.admit')}</button>
+            </div>
+          ))}
           {notice && <div className="notice" role="status">{notice}</div>}
           {mediaDenied && <div className="notice" role="alert">{t('call.mediaDenied')}</div>}
           {!room.canPlaybackAudio && <button className="btn small" onClick={() => room.startAudio()}>{t('call.startAudio')}</button>}
@@ -220,7 +247,8 @@ export function CallRoom({ info, me, title, kind, video, chat }: {
       </div>
 
       <Controls room={room} info={info} me={me} drawing={draw} setDrawing={setDrawing} canDraw={!!share}
-        chatOpen={chatOpen} setChatOpen={setChatOpen} onShare={() => toggleShare()} onReact={react} onLeave={leave} people={people} />
+        chatOpen={chatOpen} setChatOpen={setChatOpen} onShare={() => toggleShare()} onReact={react} onLeave={leave} people={people} onInvite={() => setInviting(true)} />
+      {inviting && <InviteDialog conversationId={info.conversationId} room={title} callId={info.callId} onClose={() => setInviting(false)} />}
       <div ref={audioBox} hidden />
     </div>
   );
@@ -249,7 +277,7 @@ function Tile({ p, me, floats }: { p: Participant; me: string; floats: Float[] }
       <div className="tile-label">
         {!p.isMicrophoneEnabled && <span aria-label={t('call.muted')} title={t('call.muted')}><Icon name="micOff" size={13} /></span>}
         <span className="ellipsis">{p.identity === me ? t('call.you', { name }) : name}</span>
-        {guest && <span className="guest-badge">{t('draw.guest')}</span>}
+        {guest && <span className="guest-badge">{p.attributes.company ? t('guest.badge', { company: p.attributes.company }) : t('draw.guest')}</span>}
         {p.attributes.drawing === '1' && <span className="tile-status">{t('call.drawing')}</span>}
       </div>
       {p.attributes.hand === '1' && <span className="tile-hand" role="img" aria-label={t('call.handRaised')}>✋</span>}
@@ -258,9 +286,9 @@ function Tile({ p, me, floats }: { p: Participant; me: string; floats: Float[] }
   );
 }
 
-function Controls({ room, info, me, drawing, setDrawing, canDraw, chatOpen, setChatOpen, onShare, onReact, onLeave, people }: {
+function Controls({ room, info, me, drawing, setDrawing, canDraw, chatOpen, setChatOpen, onShare, onReact, onLeave, people, onInvite }: {
   room: Room; info: Info; me: Me; drawing: boolean; setDrawing: (v: boolean) => void; canDraw: boolean;
-  chatOpen: boolean; setChatOpen: (v: boolean) => void; onShare: () => void; onReact: (e: string) => void; onLeave: () => void; people: Participant[];
+  chatOpen: boolean; setChatOpen: (v: boolean) => void; onShare: () => void; onReact: (e: string) => void; onLeave: () => void; people: Participant[]; onInvite: () => void;
 }) {
   const t = useT();
   const lp = room.localParticipant;
@@ -281,10 +309,12 @@ function Controls({ room, info, me, drawing, setDrawing, canDraw, chatOpen, setC
       <button type="button" className={`ctl${cam ? '' : ' off'}`} aria-pressed={cam} aria-label={t('call.cam')} onClick={() => lp.setCameraEnabled(!cam).catch(() => {})}>
         <Icon name={cam ? 'video' : 'videoOff'} size={20} /><span>{t(cam ? 'call.cam' : 'call.camOff')}</span>
       </button>
-      <button type="button" className={`ctl${sharing ? ' on' : ''}`} aria-pressed={sharing} onClick={onShare}>
-        <Icon name="screen" size={20} /><span>{t(sharing ? 'call.stopShare' : 'call.share')}</span>
-      </button>
-      <button type="button" className={`ctl${drawing ? ' on' : ''}`} aria-pressed={drawing} disabled={!canDraw} onClick={() => setDrawing(!drawing)}>
+      {(!info.guest || info.guest.screenshare) && (
+        <button type="button" className={`ctl${sharing ? ' on' : ''}`} aria-pressed={sharing} onClick={onShare}>
+          <Icon name="screen" size={20} /><span>{t(sharing ? 'call.stopShare' : 'call.share')}</span>
+        </button>
+      )}
+      <button type="button" className={`ctl${drawing ? ' on' : ''}`} aria-pressed={drawing} disabled={!canDraw || (!!info.guest && !info.guest.draw)} onClick={() => setDrawing(!drawing)}>
         <Icon name="pen" size={20} /><span>{t('call.draw')}</span>
       </button>
       <button type="button" className={`ctl${hand ? ' on' : ''}`} aria-pressed={hand} onClick={() => lp.setAttributes({ hand: hand ? '0' : '1' }).catch(() => {})}>
@@ -296,7 +326,7 @@ function Controls({ room, info, me, drawing, setDrawing, canDraw, chatOpen, setC
           {REACTIONS.map((e) => <button key={e} type="button" className="emoji-btn" aria-label={e} onClick={(ev) => { onReact(e); close(ev); }}>{e}</button>)}
         </div>
       </details>
-      <button type="button" className="ctl" disabled title={t('call.inviteSoon')}><Icon name="userPlus" size={20} /><span>{t('call.invite')}</span></button>
+      {info.canInvite && <button type="button" className="ctl" onClick={onInvite}><Icon name="userPlus" size={20} /><span>{t('call.invite')}</span></button>}
       <button type="button" className={`ctl${chatOpen ? ' on' : ''}`} aria-pressed={chatOpen} onClick={() => setChatOpen(!chatOpen)}>
         <Icon name="thread" size={20} /><span>{t('call.chat')}</span>
       </button>

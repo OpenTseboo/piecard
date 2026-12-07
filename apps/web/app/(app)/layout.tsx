@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { RealtimeConnection } from '@/components/Realtime';
 import { IncomingCall } from '@/components/call/IncomingCall';
 import { Sidebar } from '@/components/Sidebar';
@@ -11,6 +12,8 @@ import { logout } from '../auth/actions';
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { user: me, workspace: ws } = await requireUser();
   const [items, t] = [await getMyConversations(), await getT()];
+  // A call-only guest has no app outside the call; room guests see just their room.
+  if (me.role === 'guest' && !items.some((c) => c.myRole === 'guest')) redirect('/j/done');
   return (
     <div className="app">
       <RealtimeConnection url={process.env.REALTIME_URL ?? '/rt'} />
@@ -32,7 +35,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </details>
       </nav>
       <IncomingCall />
-      <Sidebar workspaceName={ws.name} me={me.id} items={items} />
+      <Sidebar workspaceName={ws.name} me={me.id} items={items} canCreate={me.role !== 'guest'} />
       {children}
     </div>
   );

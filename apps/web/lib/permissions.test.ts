@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canAddMembers, canChangeAccount, canModerateCall, canEditRoom, canRead, kindFor, parseAccountsCsv, validateNewConversation } from './permissions.ts';
+import { canAddMembers, canChangeAccount, canCreateConversation, canInviteGuests, canModerateCall, canEditRoom, canRead, canStartCall, kindFor, parseAccountsCsv, validateNewConversation } from './permissions.ts';
 
 const member = { wsRole: 'member', roomRole: 'member' } as const;
 const roomAdmin = { wsRole: 'member', roomRole: 'admin' } as const;
@@ -60,4 +60,23 @@ test('csv import', () => {
     { name: 'Nora Fischer', email: 'nora@studio.example', role: 'admin' },
     { name: 'tom', email: 'tom@x.example', role: 'member' },
   ]);
+});
+
+test('guests', () => {
+  const roomGuest = { wsRole: 'guest', roomRole: 'guest' } as const;
+  const callGuest = { wsRole: 'guest', roomRole: 'call_guest' } as const;
+  for (const g of [roomGuest, callGuest]) {
+    assert.ok(canRead(g));
+    assert.ok(!canStartCall(g));
+    assert.ok(!canModerateCall(g, true), 'guests never admit or moderate');
+    assert.ok(!canAddMembers('guest_room', g));
+    assert.ok(!canInviteGuests('guest_room', g));
+  }
+  assert.ok(!canCreateConversation('guest'));
+  assert.ok(canInviteGuests('guest_room', roomAdmin));
+  assert.ok(canInviteGuests('guest_room', wsAdminInRoom));
+  assert.ok(!canInviteGuests('guest_room', member));
+  assert.ok(!canInviteGuests('group', roomAdmin), 'only rooms with guests');
+  assert.ok(!canInviteGuests('guest_room', wsAdminOutside));
+  assert.ok(canModerateCall(member, true));
 });

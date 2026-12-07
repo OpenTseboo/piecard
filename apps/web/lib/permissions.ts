@@ -1,7 +1,8 @@
 // Pure rules from the spec's role matrix (M1 part). Unit-tested in permissions.test.ts.
 export type Kind = 'dm' | 'group_dm' | 'group' | 'guest_room';
-export type WsRole = 'admin' | 'member';
-export type Member = { wsRole: WsRole; roomRole: 'admin' | 'member' | null }; // roomRole null = not a participant
+export type WsRole = 'admin' | 'member' | 'guest';
+export type RoomRole = 'admin' | 'member' | 'guest' | 'call_guest';
+export type Member = { wsRole: WsRole; roomRole: RoomRole | null }; // roomRole null = not a participant
 
 // Group DM 3–15 including the creator, DM exactly 2. Rooms need a name.
 export function validateNewConversation(kind: Kind, memberCount: number, name: string | null): string | null {
@@ -20,9 +21,15 @@ export const canRead = (m: Member) => m.roomRole !== null;
 
 // Workspace admins only act inside rooms they belong to: they cannot see others' content.
 const roomAdmin = (m: Member) => m.roomRole === 'admin' || (m.roomRole !== null && m.wsRole === 'admin');
+const isMember = (m: Member) => m.roomRole === 'admin' || m.roomRole === 'member';
+
+// Guests only ever see the room or call they were invited to.
+export const canCreateConversation = (role: WsRole) => role !== 'guest';
+export const canStartCall = (m: Member) => isMember(m);
+export const canInviteGuests = (kind: Kind, m: Member) => kind === 'guest_room' && roomAdmin(m);
 
 export function canAddMembers(kind: Kind, m: Member): boolean {
-  if (kind === 'group') return m.roomRole !== null;
+  if (kind === 'group') return isMember(m);
   if (kind === 'guest_room') return roomAdmin(m);
   return false; // DMs and group DMs keep their members
 }
@@ -30,7 +37,8 @@ export function canAddMembers(kind: Kind, m: Member): boolean {
 export const canEditRoom = (kind: Kind, m: Member) => (kind === 'group' || kind === 'guest_room') && roomAdmin(m);
 
 // Mute/remove others and end the call for everyone: whoever started it and room admins.
-export const canModerateCall = (m: Member, isStarter: boolean) => m.roomRole !== null && (isStarter || roomAdmin(m));
+// The same people admit guests from the waiting room.
+export const canModerateCall = (m: Member, isStarter: boolean) => isMember(m) && (isStarter || roomAdmin(m));
 
 export const canManageAccounts = (role: WsRole) => role === 'admin';
 
@@ -51,7 +59,7 @@ export function canChangeAccount(actor: Account, target: Account, action: Accoun
 
 // CSV import: "name,email[,role]" per line, comma or semicolon (German Excel). Header line optional.
 // ponytail: no quoted fields; names with commas need semicolons.
-export function parseAccountsCsv(text: string): { name: string; email: string; role: WsRole }[] {
+export function parseAccountsCsv(text: string): { name: string; email: string; role: 'admin' | 'member' }[] {
   return text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
     .map((l) => l.split(/[;,]/).map((c) => c.trim()))
     .filter(([, email]) => email && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))

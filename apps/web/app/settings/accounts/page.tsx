@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, ne } from 'drizzle-orm';
 import Link from 'next/link';
 import { Avatar, Icon } from '@/components/ui';
 import { requireAdmin } from '@/lib/auth';
@@ -25,7 +25,7 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const [t, locale] = [await getT(), await getLocale()];
   const [all, groups] = await withTenant(ws.id, async (tx) => [
-    await tx.select().from(user).orderBy(asc(user.name)),
+    await tx.select().from(user).where(ne(user.role, 'guest')).orderBy(asc(user.name)),
     await tx.select({ id: conversation.id, name: conversation.name }).from(conversation).where(eq(conversation.kind, 'group')).orderBy(asc(conversation.name)),
   ] as const);
   const q = (sp.q ?? '').toLowerCase();

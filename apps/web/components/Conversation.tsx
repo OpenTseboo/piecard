@@ -10,7 +10,7 @@ import { Message, SeenBy, type Item } from './Message';
 import { useOnline, useRealtime } from './Realtime';
 
 type Pending = Item & { opts?: SendOpts };
-type Me = { id: string; name: string };
+type Me = { id: string; name: string; guest?: string | null };
 
 // Merge by id; a server copy replaces the pending copy with the same clientId.
 function merge(list: Pending[], incoming: Pending[]) {
@@ -50,7 +50,7 @@ export function useMessages(conversationId: string, initial: MessageDto[], me: M
   const send: ComposerSend = (text, { attachmentIds, alsoInChannel, replyTo }) => {
     const opts: SendOpts = { attachmentIds, replyToId: replyTo?.id, threadRootId: thread, alsoInChannel };
     const m: Pending = {
-      id: Number.MAX_SAFE_INTEGER, conversationId, authorId: me.id, authorName: me.name, clientId: crypto.randomUUID(), text,
+      id: Number.MAX_SAFE_INTEGER, conversationId, authorId: me.id, authorName: me.name, authorGuest: me.guest ?? null, clientId: crypto.randomUUID(), text,
       createdAt: new Date().toISOString(), editedAt: null, deleted: false, threadRootId: thread ?? null, alsoInChannel: !!alsoInChannel,
       replyTo: replyTo ? { id: replyTo.id, authorName: replyTo.authorName, text: replyTo.text.split('\n')[0], deleted: false, attachment: replyTo.attachments[0] ?? null } : null,
       thread: null, reactions: [], attachments: [], call: null, pending: true, opts,

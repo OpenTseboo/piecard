@@ -1,16 +1,20 @@
-import { and, asc, eq, notInArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull, ne, notInArray, or } from 'drizzle-orm';
 import { notFound } from 'next/navigation';
 import { CallBanner, CallButtons } from '@/components/call/CallBanner';
 import { Conversation } from '@/components/Conversation';
+import { CopyButton, InviteButton } from '@/components/InviteDialog';
 import { Thread } from '@/components/Thread';
 import { Avatar, Icon } from '@/components/ui';
 import { requireUser } from '@/lib/auth';
 import { getMyConversations, listMessages, PAGE, readStates } from '@/lib/chat';
 import { withTenant } from '@/lib/db';
 import { getT } from '@/lib/i18n-server';
-import { canAddMembers, canEditRoom } from '@/lib/permissions';
-import { user } from '@/lib/schema';
+import { linkName, linkUrl } from '@/lib/guests';
+import { canAddMembers, canEditRoom, canInviteGuests, canStartCall } from '@/lib/permissions';
+import { inviteLink, user } from '@/lib/schema';
+import { origin } from '@/lib/tenant';
 import { addMembers, setGuestsAllowed } from '../../actions';
+import { revokeInvite } from '../../guests';
 
 const QUICK = ['👍', '❤️', '😂', '✅'];
 const num = (v?: string) => (v && /^\d+$/.test(v) ? Number(v) : undefined);
@@ -27,15 +31,23 @@ export default async function ConversationPage({ params, searchParams }: { param
   const m = { wsRole: me.role, roomRole: c.myRole };
   const quick = me.quickReactions?.length ? me.quickReactions : QUICK;
   const isRoom = c.kind === 'group' || c.kind === 'guest_room';
-  const [messages, threadItems, reads, addable] = await withTenant(ws.id, async (tx) => [
-    await listMessages(tx, id, focus && focus !== thread ? { from: focus } : {}),
-    thread ? await listMessages(tx, id, { thread }) : [],
+  const canInvite = canInviteGuests(c.kind, m);
+  const guests = c.members.filter((x) => x.guest != null).length;
+  const me2 = { id: me.id, name: me.name, guest: me.role === 'guest' ? me.company ?? '' : null };
+  const [messages, threadItems, reads, addable, links] = await withTenant(ws.id, async (tx) => [
+    await listMessages(tx, id, { floor: c.historyFrom, ...(focus && focus !== thread ? { from: focus } : {}) }),
+    thread ? await listMessages(tx, id, { thread, floor: c.historyFrom }) : [],
     await readStates(tx, id, me),
     canAddMembers(c.kind, m)
       ? await tx.select({ id: user.id, name: user.name }).from(user)
-        .where(and(eq(user.status, 'active'), notInArray(user.id, c.members.map((x) => x.id)))).orderBy(asc(user.name))
+        .where(and(eq(user.status, 'active'), ne(user.role, 'guest'), notInArray(user.id, c.members.map((x) => x.id)))).orderBy(asc(user.name))
+      : [],
+    canInvite
+      ? await tx.select().from(inviteLink).where(and(eq(inviteLink.conversationId, id), isNull(inviteLink.revokedAt),
+        or(isNull(inviteLink.expiresAt), gt(inviteLink.expiresAt, new Date())))).orderBy(desc(inviteLink.createdAt))
       : [],
   ] as const);
+  const base = await origin();
 
   return (
     <>
@@ -44,26 +56,26 @@ export default async function ConversationPage({ params, searchParams }: { param
           <div className="grow" style={{ minWidth: 220 }}>
             <div className="row" style={{ gap: 8 }}>
               <h1>{c.title}</h1>
-              {/* ponytail: guests arrive with M4, until then the count is 0 */}
-              {c.kind === 'guest_room' && <span className="guest-badge">{t('conv.guests', { n: 0 })}</span>}
+              {c.kind === 'guest_room' && <span className="guest-badge">{t('conv.guests', { n: guests })}</span>}
               {isRoom && <span className="row muted" style={{ gap: 4, fontSize: 12 }}><Icon name="lock" size={13} />{t('conv.inviteOnly')}</span>}
             </div>
             <div className="muted" style={{ fontSize: 13 }}>{[c.description, t('conv.members', { n: c.members.length })].filter(Boolean).join(' · ')}</div>
           </div>
-          <CallButtons conversationId={id} ringable={isRoom} />
+          {canInvite && <InviteButton conversationId={id} room={c.title} />}
+          {canStartCall(m) && <CallButtons conversationId={id} ringable={isRoom} />}
           <div className="avatars">
             {c.members.slice(0, 3).map((x) => <Avatar key={x.id} id={x.id} name={x.name} size={28} />)}
             {c.members.length > 3 && <span className="avatar" style={{ width: 28, height: 28, background: 'var(--neutral)', color: 'var(--text-2)', fontSize: 11 }}>+{c.members.length - 3}</span>}
           </div>
         </header>
         <CallBanner conversationId={id} initial={c.call} me={me.id} />
-        <Conversation key={id} id={id} me={{ id: me.id, name: me.name }} quick={quick} title={c.title} guests={c.kind === 'guest_room'}
+        <Conversation key={id} id={id} me={me2} quick={quick} title={c.title} guests={c.kind === 'guest_room'}
           initial={messages} hasMore={messages.length >= PAGE} reads={reads} receipts={me.readReceipts}
           focus={focus && messages.some((x) => x.id === focus) ? focus : undefined} />
       </main>
 
       {thread && threadItems.length > 0 ? (
-        <Thread key={thread} conversationId={id} root={thread} me={{ id: me.id, name: me.name }} quick={quick} initial={threadItems}
+        <Thread key={thread} conversationId={id} root={thread} me={me2} quick={quick} initial={threadItems}
           guests={c.kind === 'guest_room'} focus={focus} />
       ) : <aside className="details" aria-label={t('details.label')}>
         <h2>{t('details.title')}</h2>
@@ -77,10 +89,29 @@ export default async function ConversationPage({ params, searchParams }: { param
             <div key={x.id} className="row">
               <span style={{ display: 'flex' }}><Avatar id={x.id} name={x.name} size={28} /></span>
               <span className="grow">{x.id === me.id ? t('common.youCap') : x.name}</span>
+              {x.guest != null && <span className="guest-badge">{x.guest ? t('guest.badge', { company: x.guest }) : t('draw.guest')}</span>}
               {isRoom && x.role === 'admin' && <span className="faint" style={{ fontSize: 12 }}>{t('common.admin')}</span>}
             </div>
           ))}
         </div>
+        {links.length > 0 && (
+          <div className="stack links-list">
+            <div className="section-label" style={{ padding: 0 }}>{t('glink.links')}</div>
+            {links.map((l) => (
+              <div key={l.id} className="card">
+                <b className="ellipsis">{linkName(l, t)}</b>
+                <span className="faint" style={{ fontSize: 12 }}>
+                  {l.maxUses ? t('glink.used', { n: l.uses, max: l.maxUses }) : t('glink.usedUnlimited', { n: l.uses })}
+                  {' · '}{l.expiresAt ? t('glink.expires', { date: l.expiresAt.toLocaleDateString() }) : t('glink.never')}
+                </span>
+                <div className="row" style={{ gap: 6 }}>
+                  <CopyButton text={linkUrl(base, l.id, c.title)} />
+                  <form action={revokeInvite.bind(null, l.id)}><button className="btn small" style={{ color: 'var(--danger)' }}>{t('glink.revoke')}</button></form>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         {addable.length > 0 && (
           <form className="stack" style={{ gap: 8 }} action={addMembers.bind(null, id)}>
             <div className="section-label" style={{ padding: 0 }}>{t('details.add')}</div>

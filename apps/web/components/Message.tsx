@@ -78,6 +78,7 @@ export function Message({ m, me, quick, onReply, onThread, onJump, footer }: {
       <div className="grow msg-body">
         <div className="msg-head">
           <b>{m.authorName}</b>
+          {m.authorGuest != null && <span className="guest-badge">{m.authorGuest ? t('guest.badge', { company: m.authorGuest }) : t('draw.guest')}</span>}
           <span className="msg-time">{m.pending ? t('conv.sending') : time(m.createdAt)}</span>
           {m.editedAt && !m.deleted && <span className="msg-time">· {t('msg.edited')}</span>}
         </div>
