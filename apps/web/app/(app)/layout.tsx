@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { RealtimeConnection } from '@/components/Realtime';
+import { IncomingCall } from '@/components/call/IncomingCall';
 import { Sidebar } from '@/components/Sidebar';
 import { Avatar, Icon, initials, Logo } from '@/components/ui';
 import { requireUser } from '@/lib/auth';
@@ -30,6 +31,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </div>
         </details>
       </nav>
+      <IncomingCall />
       <Sidebar workspaceName={ws.name} me={me.id} items={items} />
       {children}
     </div>

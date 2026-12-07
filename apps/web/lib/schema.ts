@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, index, integer, jsonb, pgPolicy, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, index, integer, jsonb, pgPolicy, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 // Every content table carries workspace_id and this policy. The app connects as piecard_app
 // (no owner, no superuser) and sets app.workspace_id per transaction (lib/db.ts withTenant).
@@ -76,7 +76,7 @@ export const message = pgTable('message', {
   conversationId: uuid().notNull().references(() => conversation.id, { onDelete: 'cascade' }),
   authorId: uuid().notNull().references(() => user.id),
   clientId: text().notNull(), // dedupes retries from the offline queue
-  body: jsonb().$type<{ text: string }>().notNull(),
+  body: jsonb().$type<{ text: string; call?: 'missed' }>().notNull(), // call: system line "missed call"
   replyToId: bigint({ mode: 'number' }), // answer with quote, shown in the main log
   threadRootId: bigint({ mode: 'number' }), // thread reply, shown in the thread panel
   alsoInChannel: boolean().notNull().default(false), // thread reply that is also posted to the log
@@ -114,3 +114,17 @@ export const attachment = pgTable('attachment', {
   transcript: text(),
   createdAt: ts().notNull().defaultNow(),
 }, (t) => [index().on(t.messageId), index().on(t.conversationId), tenant()]);
+
+// One running call per conversation (endedAt null). LiveKit room name is "<workspaceId>.<id>" so the webhook finds the tenant.
+// participants: user ids currently in the room, maintained by the LiveKit webhook.
+export const call = pgTable('call', {
+  id: uuid().primaryKey().defaultRandom(),
+  workspaceId: workspaceId(),
+  conversationId: uuid().notNull().references(() => conversation.id, { onDelete: 'cascade' }),
+  startedBy: uuid().notNull().references(() => user.id),
+  e2eeKey: text().notNull(), // handed only to participants; the media server never sees it
+  participants: jsonb().$type<string[]>().notNull().default([]),
+  answered: boolean().notNull().default(false), // someone besides the starter joined
+  startedAt: ts().notNull().defaultNow(),
+  endedAt: ts(),
+}, (t) => [uniqueIndex('call_running').on(t.conversationId).where(sql`ended_at is null`), tenant()]);

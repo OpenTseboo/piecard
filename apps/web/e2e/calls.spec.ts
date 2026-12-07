@@ -1,0 +1,117 @@
+import { execFileSync } from 'node:child_process';
+import { expect, test, type Page } from '@playwright/test';
+import postgres from 'postgres';
+import { login } from './login';
+
+// Own tenant on 127.0.0.3. Needs LiveKit on LIVEKIT_URL (docker run --network host livekit/livekit-server --dev, webhook to :3000/api/livekit).
+const DOMAIN = '127.0.0.3';
+const base = new URL(process.env.E2E_URL ?? 'http://127.0.0.1:3000');
+base.hostname = DOMAIN;
+test.use({
+  baseURL: base.origin,
+  permissions: ['camera', 'microphone'],
+  launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--auto-select-desktop-capture-source=Entire screen'] },
+});
+const sql = postgres(process.env.DATABASE_OWNER_URL!);
+
+test.beforeAll(async () => {
+  await sql`delete from workspace where tenant_domain = ${DOMAIN}`;
+  execFileSync('node', ['--env-file-if-exists=../../.env', 'scripts/piecard.ts', 'tenant', 'create', '--domain', DOMAIN, '--admin', 'arvid@m3.example', '--name', 'M3 Nord', '--admin-name', 'Arvid H.']);
+  const [ws] = await sql`select id from workspace where tenant_domain = ${DOMAIN}`;
+  await sql`insert into "user" (workspace_id, email, name) values (${ws.id}, 'lena@m3.example', 'Lena Hoffmann')`;
+});
+test.afterAll(() => sql.end());
+
+// Any non-transparent pixel on the annotation canvas.
+const inked = (page: Page) => page.locator('.draw-layer canvas').evaluate((c: HTMLCanvasElement) =>
+  c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 0));
+
+test('ring, accept, share, draw for everyone, save to chat, end for all', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const arvid = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  const lena = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  await login(sql, arvid, 'arvid@m3.example');
+  await login(sql, lena, 'lena@m3.example');
+
+  await arvid.goto('/new');
+  await arvid.getByLabel(/Lena Hoffmann/).check();
+  await arvid.getByRole('button', { name: 'Starten' }).click();
+  await expect(arvid.getByLabel('Nachricht an Lena Hoffmann')).toBeVisible();
+  await arvid.getByRole('button', { name: 'Video-Call starten' }).click();
+  await expect(arvid).toHaveURL(/\/call\//);
+  await expect(arvid.getByText('Ende-zu-Ende verschlüsselt')).toBeVisible();
+
+  // DM rings: Lena accepts, both see each other
+  const incoming = lena.getByRole('alertdialog', { name: 'Eingehender Anruf' });
+  await expect(incoming).toContainText('Arvid H.');
+  await incoming.getByRole('button', { name: 'Annehmen' }).click();
+  await expect(lena).toHaveURL(/\/call\//);
+  await expect(arvid.locator('.tile', { hasText: 'Lena Hoffmann' })).toBeVisible({ timeout: 15_000 });
+  await expect(lena.locator('.tile', { hasText: 'Arvid H.' })).toBeVisible();
+  await expect.poll(async () => (await sql`select jsonb_array_length(participants) n from call where ended_at is null and conversation_id in (select id from conversation where workspace_id = (select id from workspace where tenant_domain = ${DOMAIN}))`)[0]?.n).toBe(2);
+
+  // Arvid shares, draws; the stroke shows up at Lena
+  await arvid.getByRole('button', { name: 'Bildschirm teilen' }).click();
+  await expect(lena.getByRole('region', { name: 'Geteilter Bildschirm von Arvid H.' })).toBeVisible({ timeout: 15_000 });
+  await arvid.getByRole('button', { name: 'Malen' }).click();
+  const layer = arvid.locator('.draw-layer');
+  await expect(layer).toBeVisible();
+  const b = (await layer.boundingBox())!;
+  await arvid.mouse.move(b.x + b.width * 0.3, b.y + b.height * 0.3);
+  await arvid.mouse.down();
+  await arvid.mouse.move(b.x + b.width * 0.5, b.y + b.height * 0.4, { steps: 8 });
+  await arvid.mouse.move(b.x + b.width * 0.6, b.y + b.height * 0.6, { steps: 8 });
+  await arvid.mouse.up();
+  await expect.poll(() => inked(lena), { timeout: 5000 }).toBe(true);
+  await expect(lena.locator('.tile', { hasText: 'Arvid H.' })).not.toContainText('malt', { timeout: 5000 });
+
+  // Raised hand shows at the others
+  await arvid.getByRole('button', { name: 'Hand heben' }).click();
+  await expect(lena.locator('.tile', { hasText: 'Arvid H.' }).getByRole('img', { name: 'Hand gehoben' })).toBeVisible();
+
+  // Lena cannot clear all (only sharer/admins), but saving works for her
+  await lena.getByRole('button', { name: 'Malen' }).click();
+  await expect(lena.getByRole('button', { name: 'Alles löschen' })).toHaveCount(0);
+  await lena.getByRole('button', { name: 'In Chat sichern' }).click();
+  await expect(lena.getByRole('status').filter({ hasText: 'Im Chat gesichert.' })).toBeVisible({ timeout: 10_000 });
+  expect((await sql`select count(*)::int n from message m join attachment a on a.message_id = m.id where m.body->>'text' = 'Aus Call-Annotation gespeichert · 1 Markierungen'`)[0].n).toBe(1);
+
+  // Sharer clears for everyone
+  await arvid.getByRole('button', { name: 'Alles löschen' }).click();
+  await expect.poll(() => inked(lena)).toBe(false);
+
+  // Arvid started the call: ends it for everyone
+  await arvid.getByText('Mehr', { exact: true }).click();
+  await arvid.getByRole('button', { name: 'Call für alle beenden' }).click();
+  await expect(lena.getByText('Der Call ist beendet.')).toBeVisible({ timeout: 10_000 });
+  await expect.poll(async () => (await sql`select count(*)::int n from call where ended_at is null and conversation_id in (select id from conversation where workspace_id = (select id from workspace where tenant_domain = ${DOMAIN}))`)[0].n).toBe(0);
+});
+
+test('decline with message, LIVE badge and banner, join from the banner', async ({ browser }) => {
+  const arvid = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  const lena = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  await login(sql, arvid, 'arvid@m3.example');
+  await login(sql, lena, 'lena@m3.example');
+  await arvid.getByRole('link', { name: /Lena Hoffmann/ }).click();
+  await arvid.getByRole('button', { name: 'Audio-Call starten' }).click();
+  await expect(arvid).toHaveURL(/\/call\//);
+
+  const incoming = lena.getByRole('alertdialog', { name: 'Eingehender Anruf' });
+  await expect(incoming).toContainText('ruft per Audio an');
+  await incoming.getByRole('button', { name: 'Kann gerade nicht' }).click();
+  await expect(incoming).toBeHidden();
+  await expect(arvid.getByRole('status').filter({ hasText: 'Lena Hoffmann hat abgelehnt: „Kann gerade nicht“' })).toBeVisible();
+
+  // Call keeps running: sidebar badge and banner, joining from there
+  await expect(lena.getByRole('link', { name: /Arvid H\./ }).getByLabel('Call läuft')).toBeVisible();
+  await lena.getByRole('link', { name: /Arvid H\./ }).click();
+  await expect(lena.getByText('Kann gerade nicht')).toBeVisible(); // the decline message is in the chat
+  await lena.getByRole('link', { name: 'Beitreten' }).click();
+  await expect(arvid.locator('.tile', { hasText: 'Lena Hoffmann' })).toBeVisible({ timeout: 15_000 });
+
+  // Last one out ends the call
+  await lena.getByRole('button', { name: 'Verlassen' }).click();
+  await arvid.getByRole('button', { name: 'Verlassen' }).click();
+  await expect(arvid).toHaveURL(/\/c\//);
+  await expect(arvid.locator('.call-banner')).toBeHidden({ timeout: 10_000 });
+});

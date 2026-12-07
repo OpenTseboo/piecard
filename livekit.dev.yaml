@@ -1,0 +1,9 @@
+# Dev LiveKit (docker-compose.yml). Keys devkey/secret come from --dev; the webhook goes to the local web server.
+port: 7880
+rtc:
+  tcp_port: 7881
+  udp_port: 7882
+  use_external_ip: false
+webhook:
+  api_key: devkey
+  urls: [http://127.0.0.1:3000/api/livekit]

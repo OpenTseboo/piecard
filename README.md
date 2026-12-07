@@ -1,6 +1,6 @@
 # PieCard
 
-Team-Chat, mandantenfähig: jeder Tenant hat eine eigene Domain, der Host-Header wählt den Workspace. Stand: Meilenstein M2. M1: Tenants, Auth, Kontoverwaltung, Unterhaltungen, Echtzeit-Nachrichten, Sidebar, Hell/Dunkel. M2: Antwort mit Zitat, Reaktionen, Threads, Anhänge, Sprachnachrichten mit Transkript, Gelesen-Status, Suche (⌘K), Bearbeiten/Löschen.
+Team-Chat, mandantenfähig: jeder Tenant hat eine eigene Domain, der Host-Header wählt den Workspace. Stand: Meilenstein M3. M1: Tenants, Auth, Kontoverwaltung, Unterhaltungen, Echtzeit-Nachrichten, Sidebar, Hell/Dunkel. M2: Antwort mit Zitat, Reaktionen, Threads, Anhänge, Sprachnachrichten mit Transkript, Gelesen-Status, Suche (⌘K), Bearbeiten/Löschen. M3: Audio-/Video-Calls über LiveKit mit E2EE, Klingeln mit Ablehnen per Nachricht, Bildschirmfreigabe, gemeinsames Malen auf dem geteilten Bildschirm, Chat im Call, Moderation.
 
 ## Setup
 
@@ -8,7 +8,7 @@ Voraussetzungen: Node 24, pnpm 12, Docker.
 
 ```sh
 cp .env.example .env
-docker compose up -d          # Postgres :5445, Redis :6390
+docker compose up -d          # Postgres :5445, Redis :6390, LiveKit :7880
 pnpm install
 pnpm db:migrate
 pnpm piecard tenant create --domain localhost --admin admin@example.com --name "Studio Nord"
@@ -24,7 +24,7 @@ pnpm test                      # Unit-Tests (node --test)
 pnpm --filter web e2e          # Playwright
 ```
 
-E2E nutzt den Tenant `127.0.0.1` (wird bei jedem Lauf neu angelegt); der Dev-Tenant `localhost` bleibt unberührt. Laufen keine Server, baut und startet Playwright die Produktions-Server. `E2E_URL` setzt eine andere Basis-URL, z. B. `E2E_URL=http://127.0.0.1:3100`.
+E2E nutzt den Tenant `127.0.0.1` (Calls: `127.0.0.3`, braucht den LiveKit-Container) (wird bei jedem Lauf neu angelegt); der Dev-Tenant `localhost` bleibt unberührt. Laufen keine Server, baut und startet Playwright die Produktions-Server. `E2E_URL` setzt eine andere Basis-URL, z. B. `E2E_URL=http://127.0.0.1:3100`.
 
 ## Architektur
 
@@ -33,6 +33,7 @@ E2E nutzt den Tenant `127.0.0.1` (wird bei jedem Lauf neu angelegt); der Dev-Ten
   - Auth: Passwort (scrypt), Magic Link (15 min), Einladungen (7 Tage), TOTP-2FA, Sessions als gehashte Tokens im Cookie `pc_session`. Rate-Limit per Redis.
 - `apps/realtime`: WebSocket-Server. Prüft ein HMAC-Token (60 s, von web ausgestellt) und verteilt Events aus dem Redis-Kanal `piecard:events` an die Sockets der Empfänger. Kein DB-Zugriff.
 - Anhänge: `POST /api/upload` streamt den Body auf die Platte (`UPLOAD_DIR`, max. 100 MB, 60 Uploads/h), `GET /api/files/<id>` liefert nur an Teilnehmer der Unterhaltung (Range für Audio, HTML/SVG nur als Download). `sendMessage` bindet fertige Uploads an die Nachricht. Sprachnachrichten (Opus, max. 10 min) transkribiert nach dem Upload ein Whisper-Container (`TRANSCRIBE_URL`, abschaltbar per `workspace.transcripts`); das fertige Transkript kommt als Message-Update über Realtime.
+- Calls: `startCall` legt eine `call`-Zeile und einen LiveKit-Raum `<workspace>.<call>` an; web signiert die Raum-Tokens nur für Mitglieder der Unterhaltung. Der Webhook `/api/livekit` pflegt `call.participants` (der Letzte, der geht, beendet den Call). Medien und Datenkanal (Malen, Cursor, Reaktionen) sind Ende-zu-Ende verschlüsselt (AES-GCM, Schlüssel pro Call aus der DB). Env: `LIVEKIT_URL` (Server-API), `LIVEKIT_PUBLIC_URL` (wss für Browser), `LIVEKIT_API_KEY`/`_SECRET`. LiveKit braucht TCP 7881 und UDP 7882 offen und einen Webhook auf `<APP_BASE_URL>/api/livekit`.
 - Nach jedem (Re-)Connect holt der Client verpasste Nachrichten nach. Doppelte Sends verhindert ein Unique-Constraint auf `(author_id, client_id)`.
 
 ## Installation (Self-Hosting)
@@ -63,4 +64,12 @@ Das Image baut `.github/workflows/image.yml` bei jedem Push auf `master`.
 - **Emoji-Picker mit kuratierter Auswahl** (DE/EN-Stichwörter) statt vollem Unicode-Katalog, keine Dependency.
 - **Ungebundene Uploads** (hochgeladen, nie gesendet) werden noch nicht aufgeräumt; ein Transkript bleibt leer, wenn der Server mitten im Job neu startet.
 - **Gäste** zählen bis M4 als 0; Gästeräume lassen sich anlegen, Gast-Konten gibt es noch nicht.
+- **E2EE-Schlüssel pro Call ohne Rotation.** Reicht, solange nur Mitglieder teilnehmen; mit Gästen (M4) wird beim Verlassen rotiert.
+- **Kein Hintergrund-Weichzeichner.** `@livekit/track-processors` lädt MediaPipe vom CDN; kommt mit eigenem Hosting der Modelle.
+- **Freigabe zeigt „Bildschirm“ statt Fenstertitel.** Browser geben den Titel nicht heraus.
+- **Klingelton synthetisch** (WebAudio), keine Audiodatei; Auswahl folgt mit den Einstellungen.
+- **Klingel-Timeout (45 s) per `after()` im Web-Prozess** statt Job-Queue; ein Neustart in dem Fenster lässt den verpassten Anruf aus.
+- **Markierungen sieht der Teilende nur in der PieCard-Vorschau,** nicht auf seinem echten Bildschirm (dafür bräuchte es die Desktop-App).
+- **„Gast einladen“ im Call deaktiviert** bis M4. Mobile und Desktop-Teile des Call-Screens folgen mit den jeweiligen Apps.
+- **TODO Anhänge aufräumen:** Ein Job löscht Uploads ohne `message_id`, die älter als 24 h sind (DB-Zeile und Datei unter `UPLOAD_DIR`), und stößt Transkripte erneut an, die nach einem Neustart auf `null` hängen geblieben sind.
 - **Später:** weitere Settings-Bereiche, Markdown, Entwürfe, Tipp-Indikator, Präsenz, TOTP-Replay-Schutz.

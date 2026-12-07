@@ -1,4 +1,4 @@
-# Dev: Postgres + Redis. `pnpm db:migrate` creates the app role. Self-hosting: docker-compose.selfhost.yml.
+# Dev: Postgres + Redis + LiveKit (calls). `pnpm db:migrate` creates the app role. Self-hosting: docker-compose.selfhost.yml.
 services:
   postgres:
     image: postgres:16-alpine
@@ -12,5 +12,11 @@ services:
   redis:
     image: redis:7-alpine
     ports: ["127.0.0.1:6390:6379"]
+  # Host network so the webhook reaches web on 127.0.0.1:3000 and WebRTC needs no port mapping.
+  livekit:
+    image: livekit/livekit-server
+    command: --dev --config /etc/livekit.yaml
+    network_mode: host
+    volumes: ["./livekit.dev.yaml:/etc/livekit.yaml:ro"]
 volumes:
   pgdata:

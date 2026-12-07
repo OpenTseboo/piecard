@@ -1,5 +1,6 @@
 import { and, asc, eq, notInArray } from 'drizzle-orm';
 import { notFound } from 'next/navigation';
+import { CallBanner, CallButtons } from '@/components/call/CallBanner';
 import { Conversation } from '@/components/Conversation';
 import { Thread } from '@/components/Thread';
 import { Avatar, Icon } from '@/components/ui';
@@ -49,11 +50,13 @@ export default async function ConversationPage({ params, searchParams }: { param
             </div>
             <div className="muted" style={{ fontSize: 13 }}>{[c.description, t('conv.members', { n: c.members.length })].filter(Boolean).join(' · ')}</div>
           </div>
+          <CallButtons conversationId={id} ringable={isRoom} />
           <div className="avatars">
             {c.members.slice(0, 3).map((x) => <Avatar key={x.id} id={x.id} name={x.name} size={28} />)}
             {c.members.length > 3 && <span className="avatar" style={{ width: 28, height: 28, background: 'var(--neutral)', color: 'var(--text-2)', fontSize: 11 }}>+{c.members.length - 3}</span>}
           </div>
         </header>
+        <CallBanner conversationId={id} initial={c.call} me={me.id} />
         <Conversation key={id} id={id} me={{ id: me.id, name: me.name }} quick={quick} title={c.title} guests={c.kind === 'guest_room'}
           initial={messages} hasMore={messages.length >= PAGE} reads={reads} receipts={me.readReceipts}
           focus={focus && messages.some((x) => x.id === focus) ? focus : undefined} />

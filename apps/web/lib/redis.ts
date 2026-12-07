@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { headers } from 'next/headers';
 import { createClient } from 'redis';
+import type { CallDto } from './calls';
 
 type Client = ReturnType<typeof createClient>;
 const g = globalThis as unknown as { pcRedis?: Promise<Client> };
@@ -11,7 +12,11 @@ export type RtEvent =
   | { type: 'message'; message: MessageDto; new?: true } // new, or changed (edit, delete, reaction, thread stats, transcript): replaces by id
   | { type: 'read'; conversationId: string; userId: string; messageId: number; at: string }
   | { type: 'conversation'; conversationId: string }
-  | { type: 'logout' };
+  | { type: 'logout' }
+  | { type: 'call'; conversationId: string; call: CallDto | null } // started, someone joined/left, ended
+  | { type: 'ring'; call: CallDto; title: string; from: { id: string; name: string }; video: boolean }
+  | { type: 'ringStop'; callId: string } // answered on another device, declined, or timed out
+  | { type: 'declined'; callId: string; name: string; text?: string };
 
 export type AttachmentDto = {
   id: string; kind: 'file' | 'image' | 'voice'; name: string; mime: string; size: number;
@@ -26,6 +31,7 @@ export type MessageDto = {
   thread: { count: number; lastAt: string; authors: { id: string; name: string }[] } | null; // only on thread roots
   reactions: { emoji: string; users: { id: string; name: string }[] }[];
   attachments: AttachmentDto[];
+  call: 'missed' | null; // system line instead of text
 };
 
 export async function publish(workspaceId: string, userIds: string[], event: RtEvent) {

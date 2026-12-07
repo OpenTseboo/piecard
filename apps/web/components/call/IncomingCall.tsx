@@ -1,0 +1,98 @@
+'use client';
+import { useRouter } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
+import { declineCall } from '@/app/(app)/calls';
+import type { RtEvent } from '@/lib/redis';
+import { useT } from '../I18n';
+import { useRealtime } from '../Realtime';
+import { Avatar, Icon } from '../ui';
+
+type Ring = Extract<RtEvent, { type: 'ring' }>;
+const RING_MS = 45_000; // same as lib/calls.ts (server-only module)
+
+// ponytail: synthesized two-tone ring (WebAudio) instead of ringtone files; custom ringtones come with the ringtone table.
+function useRingtone(on: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    const ctx = new AudioContext();
+    const beep = () => {
+      for (const [f, at] of [[880, 0], [660, 0.25], [880, 0.5], [660, 0.75]] as const) {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.frequency.value = f;
+        g.gain.setValueAtTime(0.12, ctx.currentTime + at);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + at + 0.22);
+        o.connect(g).connect(ctx.destination);
+        o.start(ctx.currentTime + at);
+        o.stop(ctx.currentTime + at + 0.24);
+      }
+    };
+    beep();
+    const t = setInterval(beep, 3000);
+    return () => { clearInterval(t); ctx.close(); };
+  }, [on]);
+}
+
+// Shown on every device of a ringed member until someone answers, declines or 45 s pass.
+export function IncomingCall() {
+  const t = useT();
+  const router = useRouter();
+  const [ring, setRing] = useState<Ring | null>(null);
+  const [muted, setMuted] = useState(false);
+  const [own, setOwn] = useState<string | null>(null);
+  const accept = useRef<HTMLButtonElement>(null);
+
+  useRealtime((e) => {
+    if (e.type === 'ring') { setRing(e); setMuted(false); setOwn(null); }
+    if (ring && ((e.type === 'ringStop' && e.callId === ring.call.id) || (e.type === 'call' && e.conversationId === ring.call.conversationId && !e.call))) setRing(null);
+  });
+  useEffect(() => {
+    if (!ring) return;
+    accept.current?.focus();
+    const left = new Date(ring.call.startedAt).getTime() + RING_MS - Date.now();
+    const timer = setTimeout(() => setRing(null), Math.max(0, left));
+    return () => clearTimeout(timer);
+  }, [ring]);
+  useRingtone(!!ring && !muted);
+
+  if (!ring) return null;
+  const already = ring.call.participants.filter((p) => p.id !== ring.from.id).map((p) => p.name);
+  const answer = (video: boolean) => { setRing(null); router.push(`/call/${ring.call.id}?video=${video ? 1 : 0}`); };
+  const decline = (text?: string) => { setRing(null); declineCall(ring.call.id, text).catch(() => {}); };
+
+  return (
+    <div className="incoming" role="alertdialog" aria-label={t('incoming.label')} aria-describedby="incoming-desc"
+      onKeyDown={(e) => { if (e.key === 'Escape') decline(); }}>
+      <div className="incoming-ring"><Avatar id={ring.from.id} name={ring.from.name} size={96} /></div>
+      <div id="incoming-desc" style={{ textAlign: 'center' }}>
+        <h2 style={{ margin: 0, fontSize: 22 }}>{ring.from.name}</h2>
+        <div style={{ color: 'var(--text-2)' }}>{t('incoming.from', { kind: ring.video ? 'Video' : 'Audio' })}{ring.title !== ring.from.name ? ` · ${ring.title}` : ''}</div>
+        {already.length > 0 && <div className="muted" style={{ fontSize: 13 }}>{t('incoming.already', { names: already.join(', ') })}</div>}
+      </div>
+      <div className="ringtone-pill">
+        <Icon name="bell" size={14} /><span>{t('incoming.ringtone')}</span>
+        <button type="button" className="icon-btn" aria-label={t(muted ? 'incoming.unmute' : 'incoming.mute')} aria-pressed={muted} onClick={() => setMuted(!muted)}>
+          <Icon name={muted ? 'bellOff' : 'bell'} size={14} />
+        </button>
+      </div>
+      <div className="row" style={{ alignSelf: 'stretch', gap: 10 }}>
+        <button type="button" className="btn-call danger" onClick={() => decline()}><Icon name="phoneOff" />{t('incoming.decline')}</button>
+        <button type="button" className="btn-call" onClick={() => answer(false)}><Icon name="phone" />{t('incoming.audio')}</button>
+        <button type="button" className="btn-call live" ref={accept} onClick={() => answer(true)}><Icon name="video" />{t('incoming.accept')}</button>
+      </div>
+      <div className="stack" style={{ alignSelf: 'stretch', gap: 8 }}>
+        <div className="section-label" style={{ padding: 0 }}>{t('incoming.declineMsg')}</div>
+        {own === null ? (
+          <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+            {(['incoming.q1', 'incoming.q2'] as const).map((k) => <button key={k} type="button" className="pill" onClick={() => decline(t(k))}>{t(k)}</button>)}
+            <button type="button" className="pill" onClick={() => setOwn('')}>{t('incoming.own')}</button>
+          </div>
+        ) : (
+          <form className="row" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); if (own.trim()) decline(own); }}>
+            <input className="field-input grow" autoFocus aria-label={t('incoming.own')} value={own} maxLength={500} onChange={(e) => setOwn(e.target.value)} />
+            <button className="btn small primary">{t('incoming.send')}</button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -50,6 +50,11 @@ services:
       MAIL_FROM: ${MAIL_FROM:-PieCard <noreply@localhost>}
       UPLOAD_DIR: /data/uploads
       TRANSCRIBE_URL: http://transcribe:9000
+      # Calls (M3): LiveKit server. Without it, call buttons fail; everything else works.
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
     volumes: ["uploads:/data/uploads"]
     ports: ["${APP_PORT:-3000}:3000"]
     healthcheck:

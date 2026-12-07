@@ -1,7 +1,7 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import postgres from 'postgres';
+import { login as loginAs } from './login';
 
 // Own tenant on 127.0.0.2 so it can run next to chat.spec.ts (127.0.0.1).
 const DOMAIN = '127.0.0.2';
@@ -9,18 +9,7 @@ const base = new URL(process.env.E2E_URL ?? 'http://127.0.0.1:3000');
 base.hostname = DOMAIN;
 test.use({ baseURL: base.origin });
 const sql = postgres(process.env.DATABASE_OWNER_URL!);
-
-async function login(page: Page, email: string) {
-  const token = randomBytes(32).toString('base64url');
-  await sql`update "user" set status = 'invited' where email = ${email}`;
-  await sql`insert into auth_token (workspace_id, user_id, kind, token_hash, expires_at)
-    select workspace_id, id, 'invite', ${createHash('sha256').update(token).digest('hex')}, now() + interval '1 day' from "user" where email = ${email}`;
-  await page.goto(`/auth/invite/${token}`);
-  await page.getByLabel(/Passwort \(/).fill('sehr-geheim-123');
-  await page.getByLabel('Passwort wiederholen').fill('sehr-geheim-123');
-  await page.getByRole('button', { name: 'Konto aktivieren' }).click();
-  await expect(page).not.toHaveURL(/\/auth\//);
-}
+const login = (page: Parameters<typeof loginAs>[1], email: string) => loginAs(sql, page, email);
 
 test.beforeAll(async () => {
   await sql`delete from workspace where tenant_domain = ${DOMAIN}`;

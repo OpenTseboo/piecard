@@ -33,6 +33,13 @@ export function Message({ m, me, quick, onReply, onThread, onJump, footer }: {
   const live = !m.pending && !m.deleted;
   const react = (emoji: string) => toggleReaction(m.id, emoji).catch(() => {});
 
+  if (m.call) return (
+    <div id={`m-${m.id}`} className="msg call-line">
+      <span className="call-line-icon"><Icon name="phone" size={14} /></span>
+      <span><b>{t('call.missed')}</b> · {m.authorName} · {time(m.createdAt)}</span>
+    </div>
+  );
+
   return (
     <div id={`m-${m.id}`} className={`msg${m.pending ? ' pending' : ''}${touched ? ' touched' : ''}`}
       onTouchStart={(e) => {

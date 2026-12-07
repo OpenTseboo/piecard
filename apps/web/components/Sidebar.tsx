@@ -18,6 +18,7 @@ export function Sidebar({ workspaceName, me, items: initial }: { workspaceName: 
 
   useRealtime((e) => {
     if (e.type === 'conversation') return router.refresh();
+    if (e.type === 'call') return setItems((list) => list.map((c) => (c.id === e.conversationId ? { ...c, call: e.call } : c)));
     if (e.type === 'open') { if (opened.current) router.refresh(); opened.current = true; return; }
     if (e.type !== 'message' || !e.new || (e.message.threadRootId && !e.message.alsoInChannel)) return; // edits, reactions, thread-only replies
     const { conversationId, authorId } = e.message;
@@ -42,6 +43,7 @@ export function Sidebar({ workspaceName, me, items: initial }: { workspaceName: 
               : c.kind === 'group_dm' ? <span className="avatar" style={{ width: 22, height: 22, background: 'var(--neutral)', color: 'var(--text-2)', fontSize: 10 }}>{c.members.length - 1}</span>
               : <Icon name={c.kind === 'guest_room' ? 'users' : 'lock'} />}
             <span className="grow">{c.title}</span>
+            {c.call && <span className="live-badge" aria-label={t('call.liveAria')}><span className="live-dot small" aria-hidden="true" />{t('call.live')}</span>}
             {unread > 0 && <span className="badge" aria-label={t('sidebar.unread', { n: unread })}>{unread}</span>}
           </Link>
         );

@@ -29,6 +29,9 @@ export function canAddMembers(kind: Kind, m: Member): boolean {
 
 export const canEditRoom = (kind: Kind, m: Member) => (kind === 'group' || kind === 'guest_room') && roomAdmin(m);
 
+// Mute/remove others and end the call for everyone: whoever started it and room admins.
+export const canModerateCall = (m: Member, isStarter: boolean) => m.roomRole !== null && (isStarter || roomAdmin(m));
+
 export const canManageAccounts = (role: WsRole) => role === 'admin';
 
 type Account = { id: string; role: WsRole; status: 'invited' | 'active' | 'disabled' };

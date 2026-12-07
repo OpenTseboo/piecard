@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { cache } from 'react';
 import { requireUser } from './auth';
+import { runningCalls, type CallDto } from './calls';
 import { withTenant, type Tx } from './db';
 import type { Kind } from './permissions';
 import type { AttachmentDto, MessageDto } from './redis';
@@ -10,6 +11,7 @@ export type Conv = {
   id: string; kind: Kind; name: string | null; description: string | null; title: string;
   myRole: 'admin' | 'member'; unread: number;
   members: { id: string; name: string; role: 'admin' | 'member' }[];
+  call: CallDto | null; // running call: LIVE badge, banner
 };
 
 const firstName = (n: string) => n.split(' ')[0];
@@ -26,11 +28,12 @@ export async function listConversations(tx: Tx, me: string): Promise<Conv[]> {
   const members = await tx.select({ conversationId: participant.conversationId, id: user.id, name: user.name, role: participant.role })
     .from(participant).innerJoin(user, eq(user.id, participant.userId))
     .where(inArray(participant.conversationId, rows.map((r) => r.c.id))).orderBy(asc(user.name));
+  const calls = await runningCalls(tx, rows.map((r) => r.c.id));
   return rows.map(({ c, myRole, unread }) => {
     const m = members.filter((x) => x.conversationId === c.id);
     const others = m.filter((x) => x.id !== me);
     const title = c.name ?? (c.kind === 'dm' ? others[0]?.name ?? '?' : others.map((x) => firstName(x.name)).join(', '));
-    return { id: c.id, kind: c.kind, name: c.name, description: c.description, title, myRole, unread, members: m };
+    return { id: c.id, kind: c.kind, name: c.name, description: c.description, title, myRole, unread, members: m, call: calls.find((x) => x.conversationId === c.id) ?? null };
   });
 }
 
@@ -87,6 +90,7 @@ async function hydrate(tx: Tx, rows: { m: typeof message.$inferSelect; name: str
       thread: t ? { count: t.count, lastAt: new Date(t.lastAt).toISOString(), authors: t.authors.map((id) => ({ id, name: names.get(id) ?? '?' })) } : null,
       reactions: gone ? [] : reactions,
       attachments: gone ? [] : atts.filter((a) => a.messageId === m.id).map(attDto),
+      call: m.body.call ?? null,
     };
   });
 }

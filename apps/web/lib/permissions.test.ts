@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canAddMembers, canChangeAccount, canEditRoom, canRead, kindFor, parseAccountsCsv, validateNewConversation } from './permissions.ts';
+import { canAddMembers, canChangeAccount, canModerateCall, canEditRoom, canRead, kindFor, parseAccountsCsv, validateNewConversation } from './permissions.ts';
 
 const member = { wsRole: 'member', roomRole: 'member' } as const;
 const roomAdmin = { wsRole: 'member', roomRole: 'admin' } as const;
@@ -32,6 +32,14 @@ test('who adds members', () => {
   assert.ok(!canAddMembers('dm', roomAdmin));
   assert.ok(!canAddMembers('group_dm', wsAdminInRoom));
   assert.ok(!canEditRoom('group', member));
+});
+
+test('who moderates a call', () => {
+  assert.ok(canModerateCall(member, true));
+  assert.ok(!canModerateCall(member, false));
+  assert.ok(canModerateCall(roomAdmin, false));
+  assert.ok(canModerateCall(wsAdminInRoom, false));
+  assert.ok(!canModerateCall(wsAdminOutside, true));
 });
 
 test('account changes', () => {
