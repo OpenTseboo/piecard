@@ -85,4 +85,17 @@ test('guest link: waiting room, admit, call, nothing left after the call', async
   expect(res.status()).toBeGreaterThanOrEqual(300);
   expect(await res.text()).not.toContain('Relaunch Nordwerk');
   expect((await guest.request.get('/api/files/00000000-0000-0000-0000-000000000000', { maxRedirects: 0 })).status()).not.toBe(200);
+
+  // Cleanup 30 days later: the guest becomes "Ehemaliger Gast", an upload never sent goes after 24 h
+  await sql`update "user" set last_active_at = now() - interval '31 days' where name = 'Mara Gast'`;
+  await sql`insert into attachment (workspace_id, conversation_id, uploader_id, kind, storage_key, name, mime, size, created_at)
+    select workspace_id, ${convId}, id, 'file', workspace_id || '/stale', 'stale.txt', 'text/plain', 1, now() - interval '25 hours'
+    from "user" where email = 'arvid@m4.example'`;
+  const { cleanup } = await import('../lib/cleanup');
+  await cleanup();
+  const [g] = await sql`select u.email, u.company, (select count(*)::int from participant p where p.user_id = u.id) n
+    from "user" u where u.name = 'Ehemaliger Gast' and u.workspace_id = (select id from workspace where tenant_domain = ${DOMAIN})`;
+  expect(g).toMatchObject({ company: null, n: 0 });
+  expect(g.email).toMatch(/^former-.*@guest\.invalid$/);
+  expect((await sql`select count(*)::int n from attachment where name = 'stale.txt'`)[0].n).toBe(0);
 });

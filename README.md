@@ -83,7 +83,7 @@ Rust 1.85 lokal: neue Abhängigkeiten mit `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERS
 - **Ein kurzer Verbindungsabbruch wirft Call-Gäste raus** (das Verlassen-Webhook deaktiviert sie); sie brauchen dann einen neuen Link.
 - **Warteraum nur bei laufendem Call.** Ohne Call kann niemand hereinlassen; Raum-Links ohne Warteraum funktionieren auch ohne Call.
 - **Zitiert ein Mitglied eine alte Nachricht,** sieht ein Raum-Gast ohne Verlaufsrecht den Ausschnitt im Zitat.
-- **TODO Gäste aufräumen:** Gast-Daten 30 Tage nach Ende löschen und Nachrichten als „Ehemaliger Gast“ anzeigen; ein zurückkehrender Raum-Gast braucht bisher eine neue Adresse.
+- **Gäste aufräumen:** 30 Tage nach Ende (Status `disabled`, gemessen an der letzten Aktivität) werden Name, Adresse, Firma, Sitzungen und Raum-Mitgliedschaften entfernt; die Zeile bleibt mit dem Namen „Ehemaliger Gast“ (fest, nicht übersetzt), damit Nachrichten erhalten bleiben. Danach ist die Adresse für einen neuen Gast-Zugang frei.
 - **Kein Hintergrund-Weichzeichner.** `@livekit/track-processors` lädt MediaPipe vom CDN; kommt mit eigenem Hosting der Modelle.
 - **Freigabe zeigt „Bildschirm“ statt Fenstertitel.** Browser geben den Titel nicht heraus.
 - **Mitgelieferte Klingeltöne synthetisch** (WebAudio-Muster in `components/tones.ts`), keine Audiodateien. Die Mobile-Apps brauchen echte Dateien (iOS: Library/Sounds) und rendern sie dann aus diesen Mustern.
@@ -99,10 +99,11 @@ Rust 1.85 lokal: neue Abhängigkeiten mit `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERS
 - **Klingel-Timeout (45 s) per `after()` im Web-Prozess** statt Job-Queue; ein Neustart in dem Fenster lässt den verpassten Anruf aus.
 - **Markierungen sieht der Teilende im Browser nur in der PieCard-Vorschau;** auf dem echten Bildschirm nur in der Desktop-App.
 - **Mobile und Desktop-Teile des Call-Screens** folgen mit den jeweiligen Apps.
-- **Handy-Ansicht der Web-App (bis 700 px):** `/` zeigt die Liste mit der Leiste unten, jede andere Seite füllt den Bildschirm mit Zurück-Knopf; Einstellungen als Tab-Leiste. Details-Spalte (Mitglieder, Links) gibt es dort noch nicht, „Alle klingeln lassen“ ist ausgeblendet. Breite Bildschirme springen von `/` per Client-Redirect zur neuesten Unterhaltung.
-- **TODO Anhänge aufräumen:** Ein Job löscht Uploads ohne `message_id`, die älter als 24 h sind (DB-Zeile und Datei unter `UPLOAD_DIR`), und stößt Transkripte erneut an, die nach einem Neustart auf `null` hängen geblieben sind.
+- **Handy-Ansicht der Web-App (bis 700 px):** `/` zeigt die Liste mit der Leiste unten, jede andere Seite füllt den Bildschirm mit Zurück-Knopf; Einstellungen als Tab-Leiste. Die Details-Spalte öffnet sich unter 1100 px über den Knopf im Kopf (`?details=1`) als Overlay. „Alle klingeln lassen“ ist auf dem Handy ausgeblendet. Breite Bildschirme springen von `/` per Client-Redirect zur neuesten Unterhaltung.
+- **Aufräum-Job im Web-Prozess** (`lib/cleanup.ts`, gestartet über `instrumentation.ts`, stündlich, erster Lauf 1 min nach dem Start) statt eines Job-Runners: löscht Uploads ohne `message_id` nach 24 h (Zeile und Datei), stößt Transkripte erneut an, die nach einem Neustart länger als 35 min auf `null` stehen, und räumt Gäste auf. Alle Schritte sind idempotent, mehrere Instanzen wiederholen nur Arbeit.
+- **Einstellungen → Profil und Geräte:** Anzeigename und Passwort ändern (ein neues Passwort meldet alle anderen Geräte ab, 10 Versuche/h). Geräte zeigt die Sitzungen mit grob erkanntem Browser und System; einzelne oder alle anderen abmelden. 2FA selbst einschalten gibt es nicht, nur per Admin-Vorgabe.
 - **Präsenz nur im Speicher des Realtime-Dienstes:** online = offener Socket, „Nicht stören“ meldet der Client über den Socket. Keine Abwesend-Erkennung, kein Status-Text, nur eine Realtime-Instanz möglich. Gäste sehen keine Präsenz anderer.
 - **Tipp-Indikator über eine Server-Action** (höchstens alle 3 s), die Mitgliedschaft prüft und an die anderen Mitglieder verteilt.
 - **Entwürfe nur lokal** (`localStorage` pro Unterhaltung und Thread), kein Abgleich zwischen Geräten.
 - **Markdown nur als kleine Teilmenge** (`lib/markdown.ts`): Codeblöcke, Inline-Code, fett, kursiv, durchgestrichen, Links. Keine Listen, Zitate, Überschriften; Vorschau und Benachrichtigungen zeigen den Rohtext.
-- **Später:** weitere Settings-Bereiche, TOTP-Replay-Schutz.
+- **Später:** Settings-Bereiche Audio & Video und Aufbewahrung, 2FA selbst einschalten, TOTP-Replay-Schutz.

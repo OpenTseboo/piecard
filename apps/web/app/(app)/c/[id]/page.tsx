@@ -22,7 +22,7 @@ const QUICK = ['👍', '❤️', '😂', '✅'];
 const num = (v?: string) => (v && /^\d+$/.test(v) ? Number(v) : undefined);
 
 // ?m=<id> jumps to a message (search, links), ?thread=<root> opens the thread panel instead of Details.
-export default async function ConversationPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ m?: string; thread?: string }> }) {
+export default async function ConversationPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ m?: string; thread?: string; details?: string }> }) {
   const { id } = await params;
   const sp = await searchParams;
   const thread = num(sp.thread), focus = num(sp.m);
@@ -65,6 +65,7 @@ export default async function ConversationPage({ params, searchParams }: { param
             </div>
             <div className="muted ellipsis" style={{ fontSize: 13 }}>{[c.description, t('conv.members', { n: c.members.length })].filter(Boolean).join(' · ')}</div>
           </div>
+          <Link href={`/c/${id}?details=1`} scroll={false} className="icon-btn narrow-only" aria-label={t('details.title')}><Icon name="users" /></Link>
           {canInvite && <InviteButton conversationId={id} room={c.title} />}
           {canStartCall(m) && <CallButtons conversationId={id} ringable={isRoom} />}
           <div className="avatars hide-narrow">
@@ -81,8 +82,11 @@ export default async function ConversationPage({ params, searchParams }: { param
       {thread && threadItems.length > 0 ? (
         <Thread key={thread} conversationId={id} root={thread} me={me2} quick={quick} initial={threadItems}
           guests={c.kind === 'guest_room'} focus={focus} members={people} />
-      ) : <aside className="details" aria-label={t('details.label')}>
-        <h2>{t('details.title')}</h2>
+      ) : <aside className="details" data-open={sp.details ? '' : undefined} aria-label={t('details.label')}>
+        <div className="row">
+          <h2 className="grow">{t('details.title')}</h2>
+          <Link href={`/c/${id}`} scroll={false} className="icon-btn narrow-only" aria-label={t('details.close')}><Icon name="x" /></Link>
+        </div>
         <div className="card">
           <div className="row" style={{ gap: 8, fontWeight: 600, fontSize: 13 }}><span style={{ color: 'var(--accent-text)', display: 'flex' }}><Icon name="shield" /></span>{t(isRoom ? 'details.private' : 'details.privateDm')}</div>
           <div className="muted" style={{ fontSize: 13 }}>{t(isRoom ? 'details.privateText' : 'details.privateDmText')}</div>

@@ -1,0 +1,50 @@
+// Hourly housekeeping, started from instrumentation.ts in every web process.
+// ponytail: setInterval in the web process instead of a job runner; all steps are idempotent, so several instances only repeat work.
+import { rm } from 'node:fs/promises';
+import { and, eq, inArray, isNull, lt, notLike, sql } from 'drizzle-orm';
+import { db, withTenant } from './db';
+import { filePath } from './files';
+import { attachment, authToken, participant, user, workspace } from './schema';
+
+const HOUR = 3600_000;
+export const FORMER_GUEST = 'Ehemaliger Gast'; // ponytail: stored as the name, so every view shows it without lookups; not translated
+
+export async function cleanup(now = Date.now()) {
+  for (const ws of await db.select({ id: workspace.id, transcripts: workspace.transcripts }).from(workspace)) {
+    const stuck = await withTenant(ws.id, async (tx) => {
+      // Uploads never sent: row and file go after 24 h.
+      const gone = await tx.delete(attachment).where(and(isNull(attachment.messageId), lt(attachment.createdAt, new Date(now - 24 * HOUR))))
+        .returning({ key: attachment.storageKey });
+      await Promise.all(gone.map((r) => rm(filePath(r.key), { force: true })));
+      // Guests 30 days after the end (declined, revoked, call over): name and address go, messages stay as "Ehemaliger Gast".
+      const old = tx.select({ id: user.id }).from(user).where(and(eq(user.role, 'guest'), eq(user.status, 'disabled'),
+        notLike(user.email, 'former-%'), lt(sql`coalesce(${user.lastActiveAt}, ${user.createdAt})`, sql`${new Date(now - 30 * 24 * HOUR).toISOString()}::timestamptz`)));
+      const ids = (await old).map((u) => u.id);
+      if (ids.length) {
+        await tx.delete(authToken).where(inArray(authToken.userId, ids));
+        await tx.delete(participant).where(inArray(participant.userId, ids));
+        await tx.update(user).set({ name: FORMER_GUEST, email: sql`'former-' || ${user.id} || '@guest.invalid'`, company: null,
+          passwordHash: null, totpSecret: null, inviteLinkId: null }).where(inArray(user.id, ids));
+      }
+      // Voice transcripts left pending by a restart (a run times out after 30 min).
+      return tx.select({ id: attachment.id }).from(attachment).where(and(eq(attachment.kind, 'voice'), isNull(attachment.transcript),
+        lt(attachment.createdAt, new Date(now - 35 * 60_000))));
+    });
+    for (const a of stuck) {
+      if (process.env.TRANSCRIBE_URL && ws.transcripts) await (await import('./transcribe')).runTranscript(ws.id, a.id); // lazy: keeps next/* out of e2e
+      else await withTenant(ws.id, (tx) => tx.update(attachment).set({ transcript: '' }).where(eq(attachment.id, a.id)));
+    }
+  }
+}
+
+let running = false;
+export function startCleanup() {
+  const run = async () => {
+    if (running) return; // a transcript run can outlast the hour
+    running = true;
+    await cleanup().catch((e) => console.error('cleanup', e));
+    running = false;
+  };
+  setTimeout(run, 60_000);
+  setInterval(run, HOUR);
+}

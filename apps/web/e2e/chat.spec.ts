@@ -75,12 +75,43 @@ test('admin creates an account, both chat in real time', async ({ browser }) => 
   await admin.reload();
   await expect(admin.getByLabel('Nachricht an Lena Hoffmann')).toHaveValue('Entwurf bleibt');
 
+  // Phone: Details open as an overlay from the header and close again
+  await admin.setViewportSize({ width: 390, height: 800 });
+  const details = admin.getByRole('complementary', { name: 'Raum-Details' });
+  await expect(details).toBeHidden();
+  await admin.getByRole('link', { name: 'Details', exact: true }).click();
+  await expect(details).toContainText('Lena Hoffmann');
+  await admin.getByRole('link', { name: 'Details schließen' }).click();
+  await expect(details).toBeHidden();
+  await admin.setViewportSize({ width: 1280, height: 720 });
+
   // Disabling ends Lena's session
   await admin.goto('/settings/accounts');
   await admin.getByLabel('Aktionen für Lena Hoffmann').click();
   await admin.getByRole('button', { name: 'Deaktivieren' }).click();
   await expect(admin.getByRole('row', { name: /Lena Hoffmann/ })).toContainText('Deaktiviert');
   await expect(lena).toHaveURL(/\/login/);
+
+  // Profile: wrong current password is refused, a new one signs out other devices
+  const second = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  await activate(second, await inviteLink('arvid@e2e.example'));
+  await expect(second).not.toHaveURL(/\/auth\//);
+  await admin.goto('/settings/devices');
+  await expect(admin.locator('.card')).toHaveCount(2);
+  await expect(admin.getByText('Dieses Gerät')).toBeVisible();
+  await admin.goto('/settings/profile');
+  await admin.getByLabel('Aktuelles Passwort').fill('falsch-falsch-1');
+  await admin.getByLabel(/Passwort \(/).fill('noch-geheimer-456');
+  await admin.getByLabel('Passwort wiederholen').fill('noch-geheimer-456');
+  await admin.getByRole('button', { name: 'Passwort ändern' }).click();
+  await expect(admin.getByText('Das aktuelle Passwort stimmt nicht.')).toBeVisible();
+  await admin.getByLabel('Aktuelles Passwort').fill('sehr-geheim-123');
+  await admin.getByLabel(/Passwort \(/).fill('noch-geheimer-456');
+  await admin.getByLabel('Passwort wiederholen').fill('noch-geheimer-456');
+  await admin.getByRole('button', { name: 'Passwort ändern' }).click();
+  await expect(admin.getByText('Passwort geändert. Andere Geräte sind abgemeldet.')).toBeVisible();
+  await second.reload();
+  await expect(second).toHaveURL(/\/login/);
 });
 
 test('tenant isolation: unknown host is 404, well-known names the tenant', async ({ request }) => {
