@@ -14,6 +14,17 @@ const onlineSubs = new Set<() => void>();
 const setOnline = (v: boolean) => { online = v; onlineSubs.forEach((f) => f()); };
 export const useOnline = () => useSyncExternalStore((f) => (onlineSubs.add(f), () => onlineSubs.delete(f)), () => online, () => true);
 
+// Presence of others (from realtime: snapshot on connect, then changes) and my own dnd flag, re-sent on every connect.
+type Presence = 'online' | 'dnd' | 'offline';
+let presence: Record<string, Presence> = {};
+const presenceSubs = new Set<() => void>();
+export const usePresence = (id: string) => useSyncExternalStore((f) => (presenceSubs.add(f), () => presenceSubs.delete(f)), () => presence[id] ?? 'offline', () => 'offline' as Presence);
+let socket: WebSocket | null = null, myDnd = false;
+export function setMyDnd(on: boolean) {
+  myDnd = on;
+  if (socket?.readyState === 1) socket.send(JSON.stringify({ type: 'dnd', on }));
+}
+
 export function useRealtime(fn: (e: ClientEvent) => void) {
   const ref = useRef(fn);
   ref.current = fn;
@@ -39,10 +50,16 @@ export function RealtimeConnection({ url }: { url: string }) {
       let token: string;
       try { token = await realtimeToken(); } catch { setOnline(false); return schedule(); }
       ws = new WebSocket(`${socketUrl(url)}?token=${encodeURIComponent(token)}`);
-      ws.onopen = () => { retry = 0; setOnline(true); emit({ type: 'open' }); };
-      ws.onmessage = (m) => emit(JSON.parse(m.data));
+      socket = ws;
+      ws.onopen = () => { retry = 0; setOnline(true); presence = {}; if (myDnd) setMyDnd(true); emit({ type: 'open' }); };
+      ws.onmessage = (m) => {
+        const e = JSON.parse(m.data) as ClientEvent;
+        if (e.type === 'presence') { presence = { ...presence, ...e.states }; presenceSubs.forEach((f) => f()); }
+        emit(e);
+      };
       ws.onclose = (e) => {
         setOnline(false);
+        presence = {}; presenceSubs.forEach((f) => f());
         if (e.reason === 'logout') location.href = '/login';
         else schedule();
       };
@@ -53,4 +70,10 @@ export function RealtimeConnection({ url }: { url: string }) {
     return () => { stopped = true; clearTimeout(timer); window.removeEventListener('online', wake); ws?.close(); };
   }, [url]);
   return null;
+}
+
+// Presence dot for an avatar: green online, moon in "do not disturb", hollow offline.
+export function PresenceDot({ id }: { id: string }) {
+  const p = usePresence(id);
+  return p === 'dnd' ? <span className="status-dot moon" aria-hidden>☾</span> : <span className={`status-dot${p === 'offline' ? ' off' : ''}`} aria-hidden />;
 }

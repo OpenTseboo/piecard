@@ -20,7 +20,9 @@ export type RtEvent =
   | { type: 'knock'; callId: string; guest: Knock } // a guest waits; moderators in the call see it
   | { type: 'knockDone'; callId: string; guestId: string } // admitted, declined, cancelled or timed out
   | { type: 'callKey'; callId: string; key: string } // E2EE key rotated after a guest left
-  | { type: 'sounds' }; // my sound settings or ringtones changed: other devices reload them
+  | { type: 'sounds' } // my sound settings or ringtones changed: other devices reload them
+  | { type: 'typing'; conversationId: string; threadRootId: number | null; userId: string; name: string }
+  | { type: 'presence'; states: Record<string, 'online' | 'dnd' | 'offline'> }; // sent by realtime itself: snapshot on connect, then changes
 
 export type Knock = { id: string; name: string; company: string | null; link: string };
 
@@ -45,8 +47,8 @@ export async function publish(workspaceId: string, userIds: string[], event: RtE
 }
 
 // Same format as apps/realtime/token.ts (tested there). 60 s: only checked when the socket opens.
-export function realtimeToken(u: string, w: string) {
-  const data = Buffer.from(JSON.stringify({ u, w, exp: Date.now() + 60_000 })).toString('base64url');
+export function realtimeToken(u: string, w: string, guest = false) {
+  const data = Buffer.from(JSON.stringify({ u, w, ...(guest ? { g: 1 } : {}), exp: Date.now() + 60_000 })).toString('base64url');
   return `${data}.${createHmac('sha256', process.env.REALTIME_SECRET!).update(data).digest('base64url')}`;
 }
 

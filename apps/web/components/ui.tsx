@@ -77,3 +77,4 @@ export function Avatar({ id, name, size = 22, children }: { id: string; name: st
     </span>
   );
 }
+

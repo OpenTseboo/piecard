@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 // Socket token: base64url(json).base64url(hmac). Issued by web, checked here. Same code in apps/web/lib/realtime.ts.
-export type Claims = { u: string; w: string; exp: number };
+export type Claims = { u: string; w: string; g?: 1; exp: number }; // g: guest
 
 const sign = (data: string, secret: string) => createHmac('sha256', secret).update(data).digest('base64url');
 

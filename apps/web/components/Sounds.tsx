@@ -5,7 +5,7 @@ import { setDnd } from '@/app/(app)/sounds';
 import { inDnd, mentions, messageLevel, type Sounds } from '@/lib/sounds';
 import type { T } from '@/lib/i18n';
 import { useT } from './I18n';
-import { useRealtime } from './Realtime';
+import { setMyDnd, useRealtime } from './Realtime';
 import { audioReady, isBuiltin, playMessageSound } from './tones';
 
 type Tone = { id: string; name: string };
@@ -48,6 +48,14 @@ export function SoundsProvider({ sounds, tones, me, convs, children }: {
       open.current.set(m.conversationId, notify(title, m.text.slice(0, 200), `msg-${m.conversationId}`, () => router.push(`/c/${m.conversationId}?m=${m.id}`)));
     }
   });
+
+  // Others see my moon: tell realtime whenever dnd flips (schedule included, checked every 30 s).
+  useEffect(() => {
+    const tick = () => setMyDnd(inDnd(sounds, new Date()));
+    tick();
+    const i = setInterval(tick, 30_000);
+    return () => clearInterval(i);
+  }, [sounds]);
 
   return <SoundsCtx.Provider value={{ sounds, tones }}>{children}</SoundsCtx.Provider>;
 }

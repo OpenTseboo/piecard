@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gt, isNull, ne, notInArray, or } from 'drizzle-orm'
 import { notFound } from 'next/navigation';
 import { CallBanner, CallButtons } from '@/components/call/CallBanner';
 import { Conversation } from '@/components/Conversation';
+import { PresenceDot } from '@/components/Realtime';
 import { CopyButton, InviteButton } from '@/components/InviteDialog';
 import { Thread } from '@/components/Thread';
 import { Avatar, Icon } from '@/components/ui';
@@ -87,7 +88,7 @@ export default async function ConversationPage({ params, searchParams }: { param
           <div className="section-label" style={{ padding: 0 }}>{t('details.team', { n: c.members.length })}</div>
           {c.members.map((x) => (
             <div key={x.id} className="row">
-              <span style={{ display: 'flex' }}><Avatar id={x.id} name={x.name} size={28} /></span>
+              <span style={{ display: 'flex' }}><Avatar id={x.id} name={x.name} size={28}>{x.id !== me.id && <PresenceDot id={x.id} />}</Avatar></span>
               <span className="grow">{x.id === me.id ? t('common.youCap') : x.name}</span>
               {x.guest != null && <span className="guest-badge">{x.guest ? t('guest.badge', { company: x.guest }) : t('draw.guest')}</span>}
               {isRoom && x.role === 'admin' && <span className="faint" style={{ fontSize: 12 }}>{t('common.admin')}</span>}

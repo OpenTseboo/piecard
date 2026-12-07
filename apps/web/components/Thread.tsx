@@ -36,7 +36,7 @@ export function Thread({ conversationId, root, me, quick, initial, guests, focus
       {head && !head.deleted && (
         <Composer conversationId={conversationId} label={t('thread.placeholder')}
           placeholder={guests ? t('composer.placeholderGuests', { name: t('thread.title') }) : t('thread.placeholder')}
-          reply={reply} onCancelReply={() => setReply(null)} onSend={send} thread />
+          reply={reply} onCancelReply={() => setReply(null)} onSend={send} thread={root} />
       )}
     </aside>
   );

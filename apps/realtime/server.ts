@@ -10,6 +10,21 @@ if (!secret) throw new Error('REALTIME_SECRET missing');
 
 const sockets = new Map<string, Set<WebSocket>>();
 const alive = new WeakSet<WebSocket>();
+const dnd = new WeakSet<WebSocket>(); // set by the client: {type:'dnd', on}
+const guests = new WeakSet<WebSocket>(); // guests get no presence of others
+
+// Presence: online while a socket is open, dnd if any socket says so. Lives in memory only.
+type State = 'online' | 'dnd' | 'offline';
+const stateOf = (key: string): State => {
+  const set = sockets.get(key);
+  return !set?.size ? 'offline' : [...set].some((s) => dnd.has(s)) ? 'dnd' : 'online';
+};
+// ponytail: scans all socket keys per change; per-workspace index if a server holds many workspaces
+function workspaceKeys(w: string) { return [...sockets.keys()].filter((k) => k.startsWith(`${w}:`)); }
+function broadcast(w: string, states: Record<string, State>) {
+  const data = JSON.stringify({ type: 'presence', states });
+  for (const k of workspaceKeys(w)) for (const s of sockets.get(k)!) if (!guests.has(s)) s.send(data);
+}
 
 const http = createServer((_req, res) => res.end('ok'));
 const wss = new WebSocketServer({ server: http });
@@ -18,13 +33,28 @@ wss.on('connection', (ws, req) => {
   const claims = verify(new URL(req.url ?? '/', 'http://x').searchParams.get('token') ?? '', secret);
   if (!claims) return ws.close(4401, 'unauthorized');
   const key = `${claims.w}:${claims.u}`;
+  const before = stateOf(key);
   if (!sockets.has(key)) sockets.set(key, new Set());
   sockets.get(key)!.add(ws);
   alive.add(ws);
+  if (claims.g) guests.add(ws);
+  else ws.send(JSON.stringify({ type: 'presence', states: Object.fromEntries(workspaceKeys(claims.w).map((k) => [k.slice(claims.w.length + 1), stateOf(k)])) }));
+  const changed = (prev: State) => { const now = stateOf(key); if (now !== prev) broadcast(claims.w, { [claims.u]: now }); };
+  changed(before);
   ws.on('pong', () => alive.add(ws));
+  ws.on('message', (raw) => {
+    let m: { type?: string; on?: boolean };
+    try { m = JSON.parse(String(raw)); } catch { return; }
+    if (m.type !== 'dnd') return;
+    const prev = stateOf(key);
+    if (m.on) dnd.add(ws); else dnd.delete(ws);
+    changed(prev);
+  });
   ws.on('close', () => {
+    const prev = stateOf(key);
     sockets.get(key)?.delete(ws);
     if (!sockets.get(key)?.size) sockets.delete(key);
+    changed(prev);
   });
 });
 

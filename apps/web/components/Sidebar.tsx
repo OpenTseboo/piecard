@@ -4,7 +4,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import type { Conv } from '@/lib/chat';
 import { useT } from './I18n';
-import { useRealtime } from './Realtime';
+import { PresenceDot, useRealtime } from './Realtime';
 import { Search } from './Search';
 import { Avatar, Icon } from './ui';
 
@@ -39,7 +39,7 @@ export function Sidebar({ workspaceName, me, items: initial, canCreate }: { work
         const other = c.kind === 'dm' ? c.members.find((m) => m.id !== me) : undefined;
         return (
           <Link key={c.id} href={`/c/${c.id}`} className={`nav-item${unread ? ' unread' : ''}`} aria-current={current ? 'page' : undefined}>
-            {other ? <Avatar id={other.id} name={other.name} />
+            {other ? <Avatar id={other.id} name={other.name}><PresenceDot id={other.id} /></Avatar>
               : c.kind === 'group_dm' ? <span className="avatar" style={{ width: 22, height: 22, background: 'var(--neutral)', color: 'var(--text-2)', fontSize: 10 }}>{c.members.length - 1}</span>
               : <Icon name={c.kind === 'guest_room' ? 'users' : 'lock'} />}
             <span className="grow">{c.title}</span>

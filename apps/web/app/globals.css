@@ -65,7 +65,7 @@ button { cursor: pointer; }
 .notice.error { border-color: var(--danger); }
 .badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
 .guest-badge { height: 22px; padding: 0 8px; border-radius: 6px; background: var(--guest-bg); color: var(--guest-fg); font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; }
-.avatar { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; border-radius: 50%; }
+.avatar { position: relative; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; border-radius: 50%; }
 .section-label { padding: 4px 10px; font-size: 12px; font-weight: 600; color: var(--faint); letter-spacing: .02em; text-transform: uppercase; }
 
 /* Dropdown menus on <details> */
@@ -388,6 +388,9 @@ video.mirror { transform: scaleX(-1); }
 
 /* M5: status dot on the avatar (moon during "do not disturb"), sounds settings */
 .status-dot { position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%; background: var(--live); border: 2px solid var(--bg); }
+.status-dot.off { background: var(--bg); border-color: var(--faint); }
+.avatar .status-dot { width: 9px; height: 9px; right: -2px; bottom: -2px; }
+.avatar .status-dot.moon { width: 13px; height: 13px; font-size: 9px; right: -4px; bottom: -4px; }
 .status-dot.moon { width: 18px; height: 18px; right: -4px; bottom: -4px; display: flex; align-items: center; justify-content: center; background: var(--raised-2); color: #F5B97A; font-size: 13px; line-height: 1; }
 .tone-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
 .tone-card { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; border-radius: 12px; background: var(--raised); border: 1px solid var(--border); cursor: pointer; }
@@ -399,3 +402,12 @@ video.mirror { transform: scaleX(-1); }
 .drop-zone { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px; border-radius: 12px; border: 1.5px dashed var(--border-strong); text-align: center; }
 .drop-zone.over { border-color: var(--accent); }
 table.rules td select { height: 34px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--input); color: var(--text); padding: 0 6px; }
+
+/* "X is typing" above the composer; fixed height so the log does not jump. */
+.typing { display: flex; align-items: center; gap: 8px; height: 20px; padding-left: 4px; color: var(--muted); font-size: 13px; }
+.typing-dots { display: flex; gap: 3px; }
+.typing-dots i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: typing 1.2s infinite; }
+.typing-dots i:nth-child(2) { animation-delay: .2s; }
+.typing-dots i:nth-child(3) { animation-delay: .4s; }
+@keyframes typing { 0%, 60%, 100% { opacity: .3; } 30% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .typing-dots i { animation: none; } }

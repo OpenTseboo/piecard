@@ -61,9 +61,19 @@ test('admin creates an account, both chat in real time', async ({ browser }) => 
   await lena.keyboard.press('Enter');
   await expect(admin.getByRole('log')).toContainText('Danke, schaue ich mir an!');
 
+  // Presence dot and typing indicator
+  await expect(admin.locator('.nav-item .avatar .status-dot')).toHaveClass('status-dot');
+  await lena.getByLabel('Nachricht an Arvid H.').fill('Moment');
+  await expect(admin.getByText('Lena schreibt …')).toBeVisible();
+
   // Message survives reload (stored once, despite optimistic copy)
   await admin.reload();
   await expect(admin.getByText('Danke, schaue ich mir an!')).toHaveCount(1);
+
+  // Drafts survive a reload
+  await admin.getByLabel('Nachricht an Lena Hoffmann').fill('Entwurf bleibt');
+  await admin.reload();
+  await expect(admin.getByLabel('Nachricht an Lena Hoffmann')).toHaveValue('Entwurf bleibt');
 
   // Disabling ends Lena's session
   await admin.goto('/settings/accounts');

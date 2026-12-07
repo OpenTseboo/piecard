@@ -89,7 +89,7 @@ Rust 1.85 lokal: neue Abhängigkeiten mit `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERS
 - **Mitgelieferte Klingeltöne synthetisch** (WebAudio-Muster in `components/tones.ts`), keine Audiodateien. Die Mobile-Apps brauchen echte Dateien (iOS: Library/Sounds) und rendern sie dann aus diesen Mustern.
 - **Eigene Klingeltöne unverarbeitet:** kein Kürzen auf 30 s, kein −16 LUFS, kein AAC/Opus (kein ffmpeg im Image). Der Player spielt die ersten 30 s in Schleife; kein „Zuschneiden“ mit Wellenform.
 - **Ton-Einstellungen als jsonb** (`user.sounds`, Logik in `lib/sounds.ts`), keine eigene Ausnahmen-Tabelle. Geräte laden sie über das Realtime-Ereignis `sounds` neu.
-- **Nicht stören und Klingeltonwahl entscheidet der Client;** der Zeitplan gilt in der Zeit des Geräts. Andere sehen den Mond noch nicht (Präsenz fehlt). Wiederholungsanrufe zählt jedes Gerät selbst (`localStorage`).
+- **Nicht stören und Klingeltonwahl entscheidet der Client;** der Zeitplan gilt in der Zeit des Geräts. Wiederholungsanrufe zählt jedes Gerät selbst (`localStorage`).
 - **„Nur Erwähnungen“ = `@Vorname` oder `@Voller Name` im Text,** bis es echte Erwähnungen mit Auswahl im Composer gibt. Nachrichten-Stufe pro Unterhaltung wird über die Ausnahmen gesetzt (Raum-Zeile), nicht im Raum selbst.
 - **Nicht im Web:** Klingeln auf Lautsprecher/Headset wählen (`setSinkId` fehlt in Firefox/Safari), Vibration, Push mit 2-Min-Inaktivität. Das kommt mit den Apps.
 - **Desktop-App ohne eigene React-Oberfläche:** Sie zeigt die Web-App des Servers statt gebündelter UI-Komponenten. Anmeldung auf der Login-Seite des Servers, nicht auf dem Connect-Screen. Keine Workspace-Leiste: Wechsel über Menü „Workspaces …“ (Strg/⌘+Umschalt+O), beim Start öffnet der zuletzt genutzte.
@@ -100,4 +100,7 @@ Rust 1.85 lokal: neue Abhängigkeiten mit `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERS
 - **Markierungen sieht der Teilende im Browser nur in der PieCard-Vorschau;** auf dem echten Bildschirm nur in der Desktop-App.
 - **Mobile und Desktop-Teile des Call-Screens** folgen mit den jeweiligen Apps.
 - **TODO Anhänge aufräumen:** Ein Job löscht Uploads ohne `message_id`, die älter als 24 h sind (DB-Zeile und Datei unter `UPLOAD_DIR`), und stößt Transkripte erneut an, die nach einem Neustart auf `null` hängen geblieben sind.
-- **Später:** weitere Settings-Bereiche, Markdown, Entwürfe, Tipp-Indikator, Präsenz, TOTP-Replay-Schutz.
+- **Präsenz nur im Speicher des Realtime-Dienstes:** online = offener Socket, „Nicht stören“ meldet der Client über den Socket. Keine Abwesend-Erkennung, kein Status-Text, nur eine Realtime-Instanz möglich. Gäste sehen keine Präsenz anderer.
+- **Tipp-Indikator über eine Server-Action** (höchstens alle 3 s), die Mitgliedschaft prüft und an die anderen Mitglieder verteilt.
+- **Entwürfe nur lokal** (`localStorage` pro Unterhaltung und Thread), kein Abgleich zwischen Geräten.
+- **Später:** weitere Settings-Bereiche, Markdown, TOTP-Replay-Schutz.

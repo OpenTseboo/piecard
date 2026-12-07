@@ -6,13 +6,21 @@ import { getMessage, isParticipant, listMessages } from '@/lib/chat';
 import { withTenant, type Tx } from '@/lib/db';
 import { removeFiles } from '@/lib/files';
 import { canAddMembers, canCreateConversation, canEditRoom, kindFor, validateNewConversation } from '@/lib/permissions';
-import { publish, realtimeToken as issueRt } from '@/lib/redis';
+import { publish, rateLimited, realtimeToken as issueRt } from '@/lib/redis';
 import { attachment, conversation, inviteLink, message, participant, reaction, user } from '@/lib/schema';
 import { disableGuests } from '@/lib/guests';
 
 export async function realtimeToken() {
   const s = await requireUser();
-  return issueRt(s.user.id, s.workspace.id);
+  return issueRt(s.user.id, s.workspace.id, s.user.role === 'guest');
+}
+
+// "X is typing": the client calls this at most every 3 s while typing.
+export async function typing(conversationId: string, threadRootId: number | null) {
+  const { user: me, workspace: ws } = await requireUser();
+  if (await rateLimited(`typing:${me.id}`, 40, 60)) return;
+  const ids = await withTenant(ws.id, async (tx) => (await isParticipant(tx, conversationId, me.id)) ? memberIds(tx, conversationId) : []);
+  await publish(ws.id, ids.filter((x) => x !== me.id), { type: 'typing', conversationId, threadRootId, userId: me.id, name: me.name });
 }
 
 const memberIds = async (tx: Tx, conversationId: string) =>
