@@ -10,6 +10,7 @@ import { leaveCall, moderateCall, type joinInfo } from '@/app/(app)/calls';
 import type { ReadState } from '@/lib/chat';
 import type { Kind } from '@/lib/permissions';
 import type { MessageDto } from '@/lib/redis';
+import { socketUrl } from '../Realtime';
 import { Conversation } from '../Conversation';
 import { useT } from '../I18n';
 import { useRealtime } from '../Realtime';
@@ -87,7 +88,7 @@ export function CallRoom({ info, me, title, kind, video, chat }: {
       try {
         await keyProvider.setKey(info.key);
         await r.setE2EEEnabled(true);
-        await r.connect(info.url, info.token);
+        await r.connect(socketUrl(info.url), info.token);
         if (gone) return;
         setRoom(r);
         setState('live');

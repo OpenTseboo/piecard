@@ -24,7 +24,8 @@ export function useRealtime(fn: (e: ClientEvent) => void) {
   }, []);
 }
 
-function socketUrl(base: string) {
+// A path ("/rt", "/lk") means: same host as the page, behind the HTTPS proxy.
+export function socketUrl(base: string) {
   if (!base.startsWith('/')) return base;
   return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${base}`;
 }

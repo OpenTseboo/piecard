@@ -33,7 +33,7 @@ E2E nutzt den Tenant `127.0.0.1` (Calls: `127.0.0.3`, braucht den LiveKit-Contai
   - Auth: Passwort (scrypt), Magic Link (15 min), Einladungen (7 Tage), TOTP-2FA, Sessions als gehashte Tokens im Cookie `pc_session`. Rate-Limit per Redis.
 - `apps/realtime`: WebSocket-Server. Prüft ein HMAC-Token (60 s, von web ausgestellt) und verteilt Events aus dem Redis-Kanal `piecard:events` an die Sockets der Empfänger. Kein DB-Zugriff.
 - Anhänge: `POST /api/upload` streamt den Body auf die Platte (`UPLOAD_DIR`, max. 100 MB, 60 Uploads/h), `GET /api/files/<id>` liefert nur an Teilnehmer der Unterhaltung (Range für Audio, HTML/SVG nur als Download). `sendMessage` bindet fertige Uploads an die Nachricht. Sprachnachrichten (Opus, max. 10 min) transkribiert nach dem Upload ein Whisper-Container (`TRANSCRIBE_URL`, abschaltbar per `workspace.transcripts`); das fertige Transkript kommt als Message-Update über Realtime.
-- Calls: `startCall` legt eine `call`-Zeile und einen LiveKit-Raum `<workspace>.<call>` an; web signiert die Raum-Tokens nur für Mitglieder der Unterhaltung. Der Webhook `/api/livekit` pflegt `call.participants` (der Letzte, der geht, beendet den Call). Medien und Datenkanal (Malen, Cursor, Reaktionen) sind Ende-zu-Ende verschlüsselt (AES-GCM, Schlüssel pro Call aus der DB). Env: `LIVEKIT_URL` (Server-API), `LIVEKIT_PUBLIC_URL` (wss für Browser), `LIVEKIT_API_KEY`/`_SECRET`. LiveKit braucht TCP 7881 und UDP 7882 offen und einen Webhook auf `<APP_BASE_URL>/api/livekit`.
+- Calls: `startCall` legt eine `call`-Zeile und einen LiveKit-Raum `<workspace>.<call>` an; web signiert die Raum-Tokens nur für Mitglieder der Unterhaltung. Der Webhook `/api/livekit` pflegt `call.participants` (der Letzte, der geht, beendet den Call). Medien und Datenkanal (Malen, Cursor, Reaktionen) sind Ende-zu-Ende verschlüsselt (AES-GCM, Schlüssel pro Call aus der DB). Env: `LIVEKIT_URL` (Server-API), `LIVEKIT_PUBLIC_URL` (wss für Browser), `LIVEKIT_API_KEY`/`_SECRET`. `LIVEKIT_PUBLIC_URL` darf ein Pfad sein (`/lk`), dann gilt der Host der Seite. LiveKit braucht TCP 7881 und UDP 7882 offen und einen Webhook auf `/api/livekit` (in den Compose-Dateien vorkonfiguriert).
 - Nach jedem (Re-)Connect holt der Client verpasste Nachrichten nach. Doppelte Sends verhindert ein Unique-Constraint auf `(author_id, client_id)`.
 
 ## Installation (Self-Hosting)
@@ -45,12 +45,12 @@ curl -fsSL https://raw.githubusercontent.com/OpenTseboo/piecard/master/install.s
 ```
 
 - Legt `./piecard/` mit `docker-compose.yml` (aus `docker-compose.selfhost.yml`) und einer `.env` mit Zufallspasswörtern an. Eine vorhandene `.env` bleibt unverändert.
-- Startet `ghcr.io/opentseboo/piecard` zweimal (web und realtime), dazu Postgres, Redis und Watchtower (Updates stündlich, nur für die App-Container).
+- Startet `ghcr.io/opentseboo/piecard` zweimal (web und realtime), dazu Postgres, Redis, LiveKit (Calls), Whisper (Transkripte) und Watchtower (Updates stündlich, nur für die App-Container).
 - web migriert bei jedem Start (`scripts/migrate.ts`, idempotent) und legt dabei die App-Rolle an.
 - Beim ersten Lauf legt das Skript den ersten Tenant für die Domain aus `APP_BASE_URL` an und gibt den Einladungslink des Admins aus.
 - Weitere Tenants: `docker compose exec web node scripts/piecard.ts tenant create --domain <domain> --admin <mail>`.
 
-Ports: web `APP_PORT` (3000), realtime `RT_PORT` (3001). Hinter einem HTTPS-Proxy routet man `/rt` auf jeder Tenant-Domain zum Realtime-Port (`REALTIME_URL=/rt`, Pfad wird ignoriert, kein Strip-Prefix nötig). Ohne Proxy verbindet sich der Browser direkt mit `ws://<host>:3001`. Der Proxy muss `X-Forwarded-Host`/`-Proto` setzen (Traefik und Caddy tun das), daraus leitet web Tenant und Origin ab.
+Ports: web `APP_PORT` (3000), realtime `RT_PORT` (3001), LiveKit-Signaling `LK_PORT` (7880), LiveKit-Medien TCP 7881 und UDP 7882 (in der Firewall öffnen). Hinter einem HTTPS-Proxy routet man auf jeder Tenant-Domain `/rt` zum Realtime-Port (`REALTIME_URL=/rt`, Pfad wird ignoriert, kein Strip-Prefix nötig) und `/lk` mit Strip-Prefix zum LiveKit-Port (`LIVEKIT_PUBLIC_URL=/lk`). Ohne Proxy verbindet sich der Browser direkt mit `ws://<host>:3001` und `ws://<host>:7880`. LiveKit ermittelt die öffentliche IP per STUN; im LAN ohne Internet braucht es `rtc.node_ip` in `LIVEKIT_CONFIG`. Ein erneuter Lauf des Installers ergänzt bei älteren Installationen `LIVEKIT_API_SECRET` in der `.env`. Der Proxy muss `X-Forwarded-Host`/`-Proto` setzen (Traefik und Caddy tun das), daraus leitet web Tenant und Origin ab.
 
 Das Image baut `.github/workflows/image.yml` bei jedem Push auf `master`.
 

@@ -25,6 +25,8 @@ rand() { head -c 32 /dev/urandom | base64 | tr -d '\n=+/'; }
 FIRST=
 if [ -f .env ]; then
   echo "→ .env stays unchanged."
+  # Installs from before calls (M3) get the LiveKit secret added.
+  grep -q '^LIVEKIT_API_SECRET=' .env || { echo "LIVEKIT_API_SECRET=$(rand)$(rand)" >> .env; echo "→ LiveKit secret added to .env."; }
 else
   FIRST=1
   APP_PORT=${APP_PORT:-3000}
@@ -32,15 +34,20 @@ else
   APP_BASE_URL=${APP_BASE_URL:-http://localhost:$APP_PORT}
   HOST=$(echo "$APP_BASE_URL" | sed -E 's#^[a-z]+://##; s#[:/].*##')
   # Behind an HTTPS proxy, route /rt on each tenant domain to the realtime port; without one, the browser connects to it directly.
-  case "$APP_BASE_URL" in https://*) REALTIME_URL=/rt ;; *) REALTIME_URL=ws://$HOST:$RT_PORT ;; esac
+  # Same for LiveKit signaling: /lk (strip prefix) or the LiveKit port directly.
+  LK_PORT=${LK_PORT:-7880}
+  case "$APP_BASE_URL" in https://*) REALTIME_URL=/rt; LIVEKIT_PUBLIC_URL=/lk ;; *) REALTIME_URL=ws://$HOST:$RT_PORT; LIVEKIT_PUBLIC_URL=ws://$HOST:$LK_PORT ;; esac
   cat > .env <<EOF
 APP_PORT=$APP_PORT
 RT_PORT=$RT_PORT
 APP_BASE_URL=$APP_BASE_URL
 REALTIME_URL=$REALTIME_URL
+LK_PORT=$LK_PORT
+LIVEKIT_PUBLIC_URL=$LIVEKIT_PUBLIC_URL
 DB_PASSWORD=$(rand)
 APP_DB_PASSWORD=$(rand)
 REALTIME_SECRET=$(rand)
+LIVEKIT_API_SECRET=$(rand)$(rand)
 # Optional, e.g. smtp://user:pass@mail.example.com:587. Without it, mails go to the web log (docker compose logs web).
 SMTP_URL=
 MAIL_FROM=PieCard <noreply@$HOST>
