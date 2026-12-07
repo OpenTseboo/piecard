@@ -1,16 +1,18 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MessageDto } from '@/lib/redis';
 import { Composer } from './Composer';
 import { flash, useMessages } from './Conversation';
 import { useT } from './I18n';
 import { Message, type Item } from './Message';
+import { MentionNames, mentionNames } from './RichText';
 import { Icon } from './ui';
 
 // Right panel (replaces Details). Root first, then replies.
-export function Thread({ conversationId, root, me, quick, initial, guests, focus }: {
+export function Thread({ conversationId, root, me, quick, initial, guests, focus, members }: {
   conversationId: string; root: number; me: { id: string; name: string }; quick: string[]; initial: MessageDto[]; guests: boolean; focus?: number;
+  members: { id: string; name: string }[];
 }) {
   const t = useT();
   const { items, send } = useMessages(conversationId, initial, me, root);
@@ -21,6 +23,7 @@ export function Thread({ conversationId, root, me, quick, initial, guests, focus
   const head = items.find((m) => m.id === root);
 
   return (
+    <MentionNames.Provider value={useMemo(() => mentionNames(members), [members])}>
     <aside className="details thread" aria-label={t('thread.title')}>
       <div className="row">
         <h2 className="grow">{t('thread.title')}</h2>
@@ -36,8 +39,9 @@ export function Thread({ conversationId, root, me, quick, initial, guests, focus
       {head && !head.deleted && (
         <Composer conversationId={conversationId} label={t('thread.placeholder')}
           placeholder={guests ? t('composer.placeholderGuests', { name: t('thread.title') }) : t('thread.placeholder')}
-          reply={reply} onCancelReply={() => setReply(null)} onSend={send} thread={root} />
+          reply={reply} onCancelReply={() => setReply(null)} onSend={send} thread={root} members={members.filter((x) => x.id !== me.id)} />
       )}
     </aside>
+    </MentionNames.Provider>
   );
 }

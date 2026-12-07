@@ -49,6 +49,7 @@ export default async function ConversationPage({ params, searchParams }: { param
       : [],
   ] as const);
   const base = await origin();
+  const people = c.members.map((x) => ({ id: x.id, name: x.name }));
 
   return (
     <>
@@ -72,12 +73,12 @@ export default async function ConversationPage({ params, searchParams }: { param
         <CallBanner conversationId={id} initial={c.call} me={me.id} />
         <Conversation key={id} id={id} me={me2} quick={quick} title={c.title} guests={c.kind === 'guest_room'}
           initial={messages} hasMore={messages.length >= PAGE} reads={reads} receipts={me.readReceipts}
-          focus={focus && messages.some((x) => x.id === focus) ? focus : undefined} />
+          focus={focus && messages.some((x) => x.id === focus) ? focus : undefined} members={people} />
       </main>
 
       {thread && threadItems.length > 0 ? (
         <Thread key={thread} conversationId={id} root={thread} me={me2} quick={quick} initial={threadItems}
-          guests={c.kind === 'guest_room'} focus={focus} />
+          guests={c.kind === 'guest_room'} focus={focus} members={people} />
       ) : <aside className="details" aria-label={t('details.label')}>
         <h2>{t('details.title')}</h2>
         <div className="card">

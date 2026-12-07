@@ -1,6 +1,6 @@
 'use client';
 import { useRouter } from 'next/navigation';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fetchMessages, markRead, sendMessage, type SendOpts } from '@/app/(app)/actions';
 import type { ReadState } from '@/lib/chat';
 import type { MessageDto } from '@/lib/redis';
@@ -8,6 +8,7 @@ import { Composer, type ComposerSend } from './Composer';
 import { useLocale, useT } from './I18n';
 import { Message, SeenBy, type Item } from './Message';
 import { useOnline, useRealtime } from './Realtime';
+import { MentionNames, mentionNames } from './RichText';
 
 type Pending = Item & { opts?: SendOpts };
 type Me = { id: string; name: string; guest?: string | null };
@@ -73,8 +74,10 @@ export function flash(id: number) {
   return true;
 }
 
-export function Conversation({ id, me, quick, title, guests, initial, hasMore: initialMore, reads: initialReads, focus, receipts }: {
-  id: string; me: Me; quick: string[]; title: string; guests: boolean; initial: MessageDto[]; hasMore: boolean;
+const noMembers: { id: string; name: string }[] = [];
+
+export function Conversation({ id, me, quick, title, guests, initial, hasMore: initialMore, reads: initialReads, focus, receipts, members = noMembers }: {
+  id: string; me: Me; quick: string[]; title: string; guests: boolean; initial: MessageDto[]; hasMore: boolean; members?: { id: string; name: string }[]; // for mentions; the call chat has none
   reads: ReadState[]; focus?: number; receipts: boolean;
 }) {
   const t = useT();
@@ -144,7 +147,7 @@ export function Conversation({ id, me, quick, title, guests, initial, hasMore: i
   const seen = receipts && newest ? reads.filter((r) => r.messageId >= newest.id) : [];
 
   return (
-    <>
+    <MentionNames.Provider value={useMemo(() => mentionNames(members), [members])}>
       {!online && <div className="notice" role="status" style={{ margin: '12px 20px 0' }}>{t('conv.offline')}</div>}
       <div className="log" role="log" aria-label={t('conv.messages')} ref={log}
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
@@ -164,7 +167,8 @@ export function Conversation({ id, me, quick, title, guests, initial, hasMore: i
       </div>
       <Composer conversationId={id} label={t('composer.label', { name: title })}
         placeholder={t(guests ? 'composer.placeholderGuests' : 'composer.placeholder', { name: title })}
-        reply={reply} onCancelReply={() => setReply(null)} onSend={(...a) => { stick.current = true; send(...a); }} />
-    </>
+        reply={reply} onCancelReply={() => setReply(null)} onSend={(...a) => { stick.current = true; send(...a); }}
+        members={members.filter((x) => x.id !== me.id)} />
+    </MentionNames.Provider>
   );
 }

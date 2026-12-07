@@ -33,10 +33,18 @@ test('quote, reactions, edit, delete and threads sync live', async ({ browser })
   await box.press('Enter');
   await box.fill('Zweite Nachricht');
   await box.press('Enter');
+  // Mention picker and Markdown
+  await box.pressSequentially('**Wichtig** für @Le');
+  await arvid.getByRole('option', { name: 'Lena Hoffmann' }).click();
+  await expect(box).toHaveValue('**Wichtig** für @Lena Hoffmann ');
+  await box.press('Enter');
 
   await lena.getByRole('link', { name: /Arvid H\./ }).click();
   const first = lena.locator('.msg', { hasText: 'Erste Nachricht' });
   await expect(first).toBeVisible();
+  const md = lena.locator('.msg', { hasText: 'Wichtig' });
+  await expect(md.locator('strong')).toHaveText('Wichtig');
+  await expect(md.locator('.mention')).toHaveText('@Lena Hoffmann');
 
   // Answer with quote: shown at Arvid within 1 s, click jumps to the original
   await first.hover();

@@ -90,7 +90,7 @@ Rust 1.85 lokal: neue Abhängigkeiten mit `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERS
 - **Eigene Klingeltöne unverarbeitet:** kein Kürzen auf 30 s, kein −16 LUFS, kein AAC/Opus (kein ffmpeg im Image). Der Player spielt die ersten 30 s in Schleife; kein „Zuschneiden“ mit Wellenform.
 - **Ton-Einstellungen als jsonb** (`user.sounds`, Logik in `lib/sounds.ts`), keine eigene Ausnahmen-Tabelle. Geräte laden sie über das Realtime-Ereignis `sounds` neu.
 - **Nicht stören und Klingeltonwahl entscheidet der Client;** der Zeitplan gilt in der Zeit des Geräts. Wiederholungsanrufe zählt jedes Gerät selbst (`localStorage`).
-- **„Nur Erwähnungen“ = `@Vorname` oder `@Voller Name` im Text,** bis es echte Erwähnungen mit Auswahl im Composer gibt. Nachrichten-Stufe pro Unterhaltung wird über die Ausnahmen gesetzt (Raum-Zeile), nicht im Raum selbst.
+- **Erwähnungen sind Text** (`@Voller Name` aus der Auswahl im Composer, `@Vorname` geht auch), keine IDs in der Nachricht; hervorgehoben werden Namen der Mitglieder. Eine Umbenennung lässt alte Erwähnungen unmarkiert. Nachrichten-Stufe pro Unterhaltung wird über die Ausnahmen gesetzt (Raum-Zeile), nicht im Raum selbst.
 - **Nicht im Web:** Klingeln auf Lautsprecher/Headset wählen (`setSinkId` fehlt in Firefox/Safari), Vibration, Push mit 2-Min-Inaktivität. Das kommt mit den Apps.
 - **Desktop-App ohne eigene React-Oberfläche:** Sie zeigt die Web-App des Servers statt gebündelter UI-Komponenten. Anmeldung auf der Login-Seite des Servers, nicht auf dem Connect-Screen. Keine Workspace-Leiste: Wechsel über Menü „Workspaces …“ (Strg/⌘+Umschalt+O), beim Start öffnet der zuletzt genutzte.
 - **Overlay deckt den Hauptbildschirm ab** (Wayland: Vollbild); bei Freigabe eines Fensters oder zweiten Monitors sitzen die Striche falsch. Unter Linux erscheint es in der eigenen Aufnahme (kein Aufnahmeschutz).
@@ -103,4 +103,5 @@ Rust 1.85 lokal: neue Abhängigkeiten mit `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERS
 - **Präsenz nur im Speicher des Realtime-Dienstes:** online = offener Socket, „Nicht stören“ meldet der Client über den Socket. Keine Abwesend-Erkennung, kein Status-Text, nur eine Realtime-Instanz möglich. Gäste sehen keine Präsenz anderer.
 - **Tipp-Indikator über eine Server-Action** (höchstens alle 3 s), die Mitgliedschaft prüft und an die anderen Mitglieder verteilt.
 - **Entwürfe nur lokal** (`localStorage` pro Unterhaltung und Thread), kein Abgleich zwischen Geräten.
-- **Später:** weitere Settings-Bereiche, Markdown, TOTP-Replay-Schutz.
+- **Markdown nur als kleine Teilmenge** (`lib/markdown.ts`): Codeblöcke, Inline-Code, fett, kursiv, durchgestrichen, Links. Keine Listen, Zitate, Überschriften; Vorschau und Benachrichtigungen zeigen den Rohtext.
+- **Später:** weitere Settings-Bereiche, TOTP-Replay-Schutz.

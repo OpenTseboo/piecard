@@ -5,6 +5,7 @@ import type { MessageDto } from '@/lib/redis';
 import { AttachmentList, QuoteAttachment } from './Attachments';
 import { EmojiPicker } from './EmojiPicker';
 import { useLocale, useT } from './I18n';
+import { RichText } from './RichText';
 import { Avatar, Icon } from './ui';
 
 export type Item = MessageDto & { pending?: boolean };
@@ -93,7 +94,7 @@ export function Message({ m, me, quick, onReply, onThread, onJump, footer }: {
         )}
         {m.deleted ? <div className="msg-text faint"><i>{t('msg.deleted')}</i></div>
           : editing ? <EditBox m={m} onDone={() => setEditing(false)} />
-          : m.text && <div className="msg-text">{m.text}</div>}
+          : m.text && <div className="msg-text"><RichText text={m.text} /></div>}
         {m.attachments.length > 0 && <AttachmentList items={m.attachments} />}
         {(m.reactions.length > 0 || footer) && (
           <div className="reactions">

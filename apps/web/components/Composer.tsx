@@ -5,20 +5,36 @@ import { AttachButton, QuoteAttachment, UploadChips, useUploads, VoiceButton } f
 import { useT } from './I18n';
 import type { Item } from './Message';
 import { useRealtime } from './Realtime';
-import { Icon } from './ui';
+import { Avatar, Icon } from './ui';
 
 export type ComposerSend = (text: string, opts: { attachmentIds: string[]; alsoInChannel?: boolean; replyTo: Item | null }) => void;
 
-export function Composer({ conversationId, label, placeholder, reply, onCancelReply, onSend, thread }: {
+type Member = { id: string; name: string };
+
+export function Composer({ conversationId, label, placeholder, reply, onCancelReply, onSend, thread, members = [] }: {
   conversationId: string; label: string; placeholder: string;
   reply: Item | null; onCancelReply: () => void; onSend: ComposerSend;
   thread?: number; // root id; shows "also send to conversation"
+  members?: Member[]; // others, for the @ picker
 }) {
   const t = useT();
   const [text, setText] = useState('');
   const draftKey = `draft:${conversationId}${thread ? `:${thread}` : ''}`;
   const lastTyping = useRef(0);
   const typers = useTypers(conversationId, thread ?? null);
+  // @ picker: word before the caret starting with @
+  const [caret, setCaret] = useState(0);
+  const [sel, setSel] = useState(0);
+  const query = text.slice(0, caret).match(/(?:^|\s)@([\p{L}\p{N}-]*)$/u)?.[1];
+  const q = query?.toLowerCase();
+  const matches = q == null ? [] : members.filter((m) => m.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(q))).slice(0, 6);
+
+  function pick(name: string) {
+    const start = caret - query!.length - 1, pos = start + name.length + 2;
+    change(`${text.slice(0, start)}@${name} ${text.slice(caret)}`);
+    setCaret(pos);
+    requestAnimationFrame(() => area.current?.setSelectionRange(pos, pos));
+  }
   const [also, setAlso] = useState(false);
   const [drag, setDrag] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -69,11 +85,28 @@ export function Composer({ conversationId, label, placeholder, reply, onCancelRe
           </div>
         )}
         <UploadChips uploads={up.uploads} remove={up.remove} />
+        {matches.length > 0 && (
+          <div className="mention-list" role="listbox" aria-label={t('composer.mention')}>
+            {matches.map((m, i) => (
+              <button key={m.id} type="button" role="option" aria-selected={i === sel % matches.length}
+                onMouseDown={(e) => { e.preventDefault(); pick(m.name); }}>
+                <Avatar id={m.id} name={m.name} />{m.name}
+              </button>
+            ))}
+          </div>
+        )}
         <label>
           <span className="sr">{label}</span>
-          <textarea ref={area} rows={2} value={text} placeholder={placeholder} onChange={(e) => change(e.target.value)}
+          <textarea ref={area} rows={2} value={text} placeholder={placeholder} onChange={(e) => { change(e.target.value); setCaret(e.target.selectionStart); setSel(0); }}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
             onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); up.add([...e.clipboardData.files]); } }}
             onKeyDown={(e) => {
+              if (matches.length) {
+                const n = matches.length;
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setSel((x) => (x + (e.key === 'ArrowDown' ? 1 : n - 1)) % n); return; }
+                if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(matches[sel % n].name); return; }
+                if (e.key === 'Escape') { e.preventDefault(); setCaret(0); return; } // hides the list until the caret moves
+              }
               if (e.key === 'Escape' && reply) { e.preventDefault(); onCancelReply(); }
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
             }} />
