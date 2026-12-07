@@ -11,7 +11,8 @@ import { Avatar, Icon } from './ui';
 export function Sidebar({ workspaceName, me, items: initial, canCreate }: { workspaceName: string; me: string; items: Conv[]; canCreate: boolean }) {
   const t = useT();
   const router = useRouter();
-  const active = usePathname().match(/^\/c\/([^/]+)/)?.[1];
+  const path = usePathname();
+  const active = path.match(/^\/c\/([^/]+)/)?.[1];
   const [items, setItems] = useState(initial);
   useEffect(() => setItems(initial), [initial]);
   const opened = useRef(false);
@@ -52,7 +53,7 @@ export function Sidebar({ workspaceName, me, items: initial, canCreate }: { work
   );
 
   return (
-    <aside className="sidebar" aria-label={t('sidebar.label')}>
+    <aside className="sidebar" aria-label={t('sidebar.label')} data-home={path === '/' || undefined}>
       <div className="sidebar-head">
         <span>{workspaceName}</span>
         {canCreate && <Link href="/new" className="icon-btn raised" aria-label={t('sidebar.new')}><Icon name="edit" /></Link>}
@@ -66,4 +67,11 @@ export function Sidebar({ workspaceName, me, items: initial, canCreate }: { work
       </nav>
     </aside>
   );
+}
+
+// ponytail: client-side, so wide screens see an empty main for a moment; a cookie with the layout could avoid it
+export function WideRedirect({ href }: { href: string }) {
+  const router = useRouter();
+  useEffect(() => { if (matchMedia('(min-width: 701px)').matches) router.replace(href); }, [href, router]);
+  return null;
 }

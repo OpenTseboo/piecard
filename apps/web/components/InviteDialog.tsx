@@ -105,7 +105,7 @@ export function InviteButton({ conversationId, room }: { conversationId: string;
   const t = useT();
   const [open, setOpen] = useState(false);
   return <>
-    <button type="button" className="btn small" onClick={() => setOpen(true)}><Icon name="userPlus" />{t('glink.open')}</button>
+    <button type="button" className="btn small" aria-label={t('glink.open')} onClick={() => setOpen(true)}><Icon name="userPlus" /><span className="hide-narrow">{t('glink.open')}</span></button>
     {open && <InviteDialog conversationId={conversationId} room={room} onClose={() => setOpen(false)} />}
   </>;
 }

@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gt, isNull, ne, notInArray, or } from 'drizzle-orm';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { CallBanner, CallButtons } from '@/components/call/CallBanner';
 import { Conversation } from '@/components/Conversation';
@@ -55,17 +56,18 @@ export default async function ConversationPage({ params, searchParams }: { param
     <>
       <main className="main">
         <header className="main-head">
-          <div className="grow" style={{ minWidth: 220 }}>
+          <Link href="/" className="icon-btn mobile-only" aria-label={t('common.back')}><Icon name="back" size={20} /></Link>
+          <div className="grow head-title">
             <div className="row" style={{ gap: 8 }}>
               <h1>{c.title}</h1>
-              {c.kind === 'guest_room' && <span className="guest-badge">{t('conv.guests', { n: guests })}</span>}
-              {isRoom && <span className="row muted" style={{ gap: 4, fontSize: 12 }}><Icon name="lock" size={13} />{t('conv.inviteOnly')}</span>}
+              {c.kind === 'guest_room' && <span className="guest-badge hide-narrow">{t('conv.guests', { n: guests })}</span>}
+              {isRoom && <span className="row muted hide-narrow" style={{ gap: 4, fontSize: 12 }}><Icon name="lock" size={13} />{t('conv.inviteOnly')}</span>}
             </div>
-            <div className="muted" style={{ fontSize: 13 }}>{[c.description, t('conv.members', { n: c.members.length })].filter(Boolean).join(' · ')}</div>
+            <div className="muted ellipsis" style={{ fontSize: 13 }}>{[c.description, t('conv.members', { n: c.members.length })].filter(Boolean).join(' · ')}</div>
           </div>
           {canInvite && <InviteButton conversationId={id} room={c.title} />}
           {canStartCall(m) && <CallButtons conversationId={id} ringable={isRoom} />}
-          <div className="avatars">
+          <div className="avatars hide-narrow">
             {c.members.slice(0, 3).map((x) => <Avatar key={x.id} id={x.id} name={x.name} size={28} />)}
             {c.members.length > 3 && <span className="avatar" style={{ width: 28, height: 28, background: 'var(--neutral)', color: 'var(--text-2)', fontSize: 11 }}>+{c.members.length - 3}</span>}
           </div>

@@ -178,7 +178,9 @@ code.secret { display: block; padding: 10px; border-radius: 10px; background: va
 .thread-root { padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .details.thread .composer-wrap { padding: 0 0 16px; }
 @media (max-width: 1100px) { .details.thread { display: flex; position: fixed; inset: 0 0 0 auto; z-index: 30; width: min(420px, 100vw); box-shadow: var(--shadow); } }
-@media (max-width: 700px) { .hide-narrow { display: none; } }
+@media (max-width: 700px) { .hide-narrow { display: none !important; } }
+.mobile-only { display: none !important; }
+
 
 /* Settings */
 .settings-nav { width: 260px; flex-shrink: 0; padding: 24px 16px; background: var(--sidebar); border-right: 1px solid var(--border-soft); display: flex; flex-direction: column; gap: 2px; }
@@ -421,3 +423,27 @@ table.rules td select { height: 34px; border-radius: 8px; border: 1px solid var(
 .mention-list { position: absolute; left: 8px; bottom: calc(100% + 6px); min-width: 220px; padding: 4px; border-radius: 10px; background: var(--raised); border: 1px solid var(--border); box-shadow: 0 8px 24px rgb(0 0 0 / .25); z-index: 20; }
 .mention-list button { display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: inherit; text-align: left; }
 .mention-list button[aria-selected="true"] { background: var(--raised-2); }
+
+/* Phones: list (sidebar + bottom rail) on "/", everything else full screen with a back button. Design: MobileChat. */
+@media (max-width: 700px) {
+  .mobile-only { display: inline-flex !important; }
+  .app { flex-direction: column; height: 100dvh; }
+  .app:has(.sidebar[data-home]) .main { display: none; }
+  .app:has(.sidebar:not([data-home])) :is(.sidebar, .rail) { display: none; }
+  .sidebar { width: auto; flex: 1; min-height: 0; border-right: 0; }
+  .nav-item { height: 44px; font-size: 15px; }
+  .rail { order: 2; width: auto; height: 60px; flex-direction: row; padding: 0 16px; border-right: 0; border-top: 1px solid var(--border-soft); }
+  .rail .menu-list.up { left: auto; right: 0; bottom: calc(100% + 8px); }
+  .main-head { flex-wrap: nowrap; gap: 6px; padding: 8px 12px; }
+  .main-head .icon-btn.mobile-only { width: 44px; height: 44px; margin-left: -6px; }
+  .head-title { min-width: 0; }
+  .main-head h1 { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .main-head .icon-btn.boxed { width: 44px; height: 44px; }
+  .log { padding: 14px 12px; gap: 14px; }
+  .composer-wrap { padding: 0 8px 8px; }
+  .settings-nav { width: auto; flex-direction: row; align-items: center; gap: 4px; padding: 8px 12px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border-soft); }
+  .settings-nav > :not(.nav-item):not(a) { display: none; }
+  .settings-nav > a:first-child { margin: 0 4px 0 0 !important; flex-shrink: 0; white-space: nowrap; }
+  .settings-nav .nav-item { flex-shrink: 0; white-space: nowrap; }
+  .page { padding: 20px 16px 32px; }
+}

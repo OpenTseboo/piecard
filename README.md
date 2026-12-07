@@ -99,6 +99,7 @@ Rust 1.85 lokal: neue Abhängigkeiten mit `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERS
 - **Klingel-Timeout (45 s) per `after()` im Web-Prozess** statt Job-Queue; ein Neustart in dem Fenster lässt den verpassten Anruf aus.
 - **Markierungen sieht der Teilende im Browser nur in der PieCard-Vorschau;** auf dem echten Bildschirm nur in der Desktop-App.
 - **Mobile und Desktop-Teile des Call-Screens** folgen mit den jeweiligen Apps.
+- **Handy-Ansicht der Web-App (bis 700 px):** `/` zeigt die Liste mit der Leiste unten, jede andere Seite füllt den Bildschirm mit Zurück-Knopf; Einstellungen als Tab-Leiste. Details-Spalte (Mitglieder, Links) gibt es dort noch nicht, „Alle klingeln lassen“ ist ausgeblendet. Breite Bildschirme springen von `/` per Client-Redirect zur neuesten Unterhaltung.
 - **TODO Anhänge aufräumen:** Ein Job löscht Uploads ohne `message_id`, die älter als 24 h sind (DB-Zeile und Datei unter `UPLOAD_DIR`), und stößt Transkripte erneut an, die nach einem Neustart auf `null` hängen geblieben sind.
 - **Präsenz nur im Speicher des Realtime-Dienstes:** online = offener Socket, „Nicht stören“ meldet der Client über den Socket. Keine Abwesend-Erkennung, kein Status-Text, nur eine Realtime-Instanz möglich. Gäste sehen keine Präsenz anderer.
 - **Tipp-Indikator über eine Server-Action** (höchstens alle 3 s), die Mitgliedschaft prüft und an die anderen Mitglieder verteilt.

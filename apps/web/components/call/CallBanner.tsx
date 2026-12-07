@@ -42,7 +42,7 @@ export function CallButtons({ conversationId, ringable }: { conversationId: stri
   };
   return (
     <div className="row" style={{ gap: 8 }}>
-      {ringable && <label className="check" style={{ fontSize: 12 }}><input type="checkbox" checked={ringAll} onChange={(e) => setRingAll(e.target.checked)} />{t('call.ringAll')}</label>}
+      {ringable && <label className="check hide-narrow" style={{ fontSize: 12 }}><input type="checkbox" checked={ringAll} onChange={(e) => setRingAll(e.target.checked)} />{t('call.ringAll')}</label>}
       <button type="button" className="icon-btn boxed" aria-label={t('call.audio')} disabled={busy} onClick={() => go(false)}><Icon name="phone" size={18} /></button>
       <button type="button" className="icon-btn boxed" aria-label={t('call.video')} disabled={busy} onClick={() => go(true)}><Icon name="video" size={18} /></button>
     </div>
