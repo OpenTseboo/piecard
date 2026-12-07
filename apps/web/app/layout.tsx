@@ -1,0 +1,21 @@
+import type { Metadata } from 'next';
+import { Inter } from 'next/font/google';
+import { cookies } from 'next/headers';
+import { I18nProvider } from '@/components/I18n';
+import { getLocale } from '@/lib/i18n-server';
+import './globals.css';
+
+// next/font self-hosts Inter at build time: no requests to Google at runtime.
+const inter = Inter({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-inter' });
+
+export const metadata: Metadata = { title: 'PieCard' };
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const theme = (await cookies()).get('theme')?.value;
+  const locale = await getLocale();
+  return (
+    <html lang={locale} data-theme={theme === 'light' || theme === 'dark' ? theme : undefined} className={inter.variable}>
+      <body><I18nProvider locale={locale}>{children}</I18nProvider></body>
+    </html>
+  );
+}

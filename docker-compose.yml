@@ -1,0 +1,18 @@
+# Dev: Postgres + Redis. Prod (Coolify) adds the web and realtime images.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: piecard
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-piecard}
+      POSTGRES_DB: piecard
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-piecard_app}
+    ports: ["127.0.0.1:5445:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres-init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:6390:6379"]
+volumes:
+  pgdata:

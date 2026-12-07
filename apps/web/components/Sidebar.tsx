@@ -1,0 +1,65 @@
+'use client';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
+import type { Conv } from '@/lib/chat';
+import { useT } from './I18n';
+import { useRealtime } from './Realtime';
+import { Avatar, Icon } from './ui';
+
+export function Sidebar({ workspaceName, me, items: initial }: { workspaceName: string; me: string; items: Conv[] }) {
+  const t = useT();
+  const router = useRouter();
+  const active = usePathname().match(/^\/c\/([^/]+)/)?.[1];
+  const [items, setItems] = useState(initial);
+  useEffect(() => setItems(initial), [initial]);
+  const opened = useRef(false);
+
+  useRealtime((e) => {
+    if (e.type === 'conversation') return router.refresh();
+    if (e.type === 'open') { if (opened.current) router.refresh(); opened.current = true; return; }
+    if (e.type !== 'message') return;
+    const { conversationId, authorId } = e.message;
+    if (!items.some((c) => c.id === conversationId)) return router.refresh();
+    setItems((list) => {
+      const c = list.find((x) => x.id === conversationId)!;
+      const bump = conversationId !== active && authorId !== me ? 1 : 0;
+      return [{ ...c, unread: c.unread + bump }, ...list.filter((x) => x !== c)];
+    });
+  });
+
+  const section = (label: string, list: Conv[]) => list.length > 0 && (
+    <div>
+      <div className="section-label">{label}</div>
+      {list.map((c) => {
+        const current = c.id === active;
+        const unread = current ? 0 : c.unread;
+        const other = c.kind === 'dm' ? c.members.find((m) => m.id !== me) : undefined;
+        return (
+          <Link key={c.id} href={`/c/${c.id}`} className={`nav-item${unread ? ' unread' : ''}`} aria-current={current ? 'page' : undefined}>
+            {other ? <Avatar id={other.id} name={other.name} />
+              : c.kind === 'group_dm' ? <span className="avatar" style={{ width: 22, height: 22, background: 'var(--neutral)', color: 'var(--text-2)', fontSize: 10 }}>{c.members.length - 1}</span>
+              : <Icon name={c.kind === 'guest_room' ? 'users' : 'lock'} />}
+            <span className="grow">{c.title}</span>
+            {unread > 0 && <span className="badge" aria-label={t('sidebar.unread', { n: unread })}>{unread}</span>}
+          </Link>
+        );
+      })}
+    </div>
+  );
+
+  return (
+    <aside className="sidebar" aria-label={t('sidebar.label')}>
+      <div className="sidebar-head">
+        <span>{workspaceName}</span>
+        <Link href="/new" className="icon-btn raised" aria-label={t('sidebar.new')}><Icon name="edit" /></Link>
+      </div>
+      <nav className="sidebar-list">
+        {section(t('sidebar.dms'), items.filter((c) => c.kind === 'dm' || c.kind === 'group_dm'))}
+        {section(t('sidebar.groups'), items.filter((c) => c.kind === 'group'))}
+        {section(t('sidebar.guests'), items.filter((c) => c.kind === 'guest_room'))}
+        {!items.length && <p className="faint" style={{ padding: '0 10px' }}>{t('sidebar.empty')}</p>}
+      </nav>
+    </aside>
+  );
+}

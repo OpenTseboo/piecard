@@ -1,0 +1,60 @@
+// Pure rules from the spec's role matrix (M1 part). Unit-tested in permissions.test.ts.
+export type Kind = 'dm' | 'group_dm' | 'group' | 'guest_room';
+export type WsRole = 'admin' | 'member';
+export type Member = { wsRole: WsRole; roomRole: 'admin' | 'member' | null }; // roomRole null = not a participant
+
+// Group DM 3–15 including the creator, DM exactly 2. Rooms need a name.
+export function validateNewConversation(kind: Kind, memberCount: number, name: string | null): string | null {
+  if (kind === 'dm') return memberCount === 2 ? null : 'dm_needs_two';
+  if (kind === 'group_dm') return memberCount >= 3 && memberCount <= 15 ? null : 'group_dm_size';
+  return name?.trim() ? null : 'name_required';
+}
+
+// Picks the type from the "new conversation" form: a name makes a team group.
+export function kindFor(otherCount: number, name: string | null): Kind {
+  if (name?.trim()) return 'group';
+  return otherCount === 1 ? 'dm' : 'group_dm';
+}
+
+export const canRead = (m: Member) => m.roomRole !== null;
+
+// Workspace admins only act inside rooms they belong to: they cannot see others' content.
+const roomAdmin = (m: Member) => m.roomRole === 'admin' || (m.roomRole !== null && m.wsRole === 'admin');
+
+export function canAddMembers(kind: Kind, m: Member): boolean {
+  if (kind === 'group') return m.roomRole !== null;
+  if (kind === 'guest_room') return roomAdmin(m);
+  return false; // DMs and group DMs keep their members
+}
+
+export const canEditRoom = (kind: Kind, m: Member) => (kind === 'group' || kind === 'guest_room') && roomAdmin(m);
+
+export const canManageAccounts = (role: WsRole) => role === 'admin';
+
+type Account = { id: string; role: WsRole; status: 'invited' | 'active' | 'disabled' };
+export type AccountAction = 'disable' | 'enable' | 'make_admin' | 'make_member' | 'require_2fa' | 'drop_2fa' | 'resend';
+
+// activeAdmins: number of active admins in the workspace, so the last one cannot lock everyone out.
+export function canChangeAccount(actor: Account, target: Account, action: AccountAction, activeAdmins: number): string | null {
+  if (actor.role !== 'admin') return 'forbidden';
+  const self = actor.id === target.id;
+  if (self && (action === 'disable' || action === 'make_member')) return 'not_on_self';
+  const removesAdmin = target.role === 'admin' && target.status === 'active' && (action === 'disable' || action === 'make_member');
+  if (removesAdmin && activeAdmins <= 1) return 'last_admin';
+  if (action === 'resend' && target.status !== 'invited') return 'not_invited';
+  if (action === 'enable' && target.status !== 'disabled') return 'not_disabled';
+  return null;
+}
+
+// CSV import: "name,email[,role]" per line, comma or semicolon (German Excel). Header line optional.
+// ponytail: no quoted fields; names with commas need semicolons.
+export function parseAccountsCsv(text: string): { name: string; email: string; role: WsRole }[] {
+  return text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+    .map((l) => l.split(/[;,]/).map((c) => c.trim()))
+    .filter(([, email]) => email && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+    .map(([name, email, role]) => ({
+      name: name || email.split('@')[0],
+      email: email.toLowerCase(),
+      role: /^admin$/i.test(role ?? '') ? 'admin' : 'member',
+    }));
+}

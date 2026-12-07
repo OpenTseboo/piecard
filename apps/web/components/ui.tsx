@@ -1,0 +1,50 @@
+import type { ReactNode } from 'react';
+
+// Lucide-style line icons, 1.8 px stroke, paths from the design screens.
+const paths = {
+  plus: <path d="M12 5v14M5 12h14" />,
+  settings: <><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" /></>,
+  edit: <><path d="M4 20l4-1 11-11-3-3L5 16z" /><path d="M14 6l3 3" /></>,
+  lock: <><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>,
+  users: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6" /></>,
+  x: <path d="M6 6l12 12M18 6L6 18" />,
+  send: <path d="M4 12l16-8-6 16-2.5-6.5z" />,
+  back: <path d="M15 18l-6-6 6-6" />,
+  search: <><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></>,
+  shield: <path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" />,
+  more: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
+};
+
+export function Icon({ name, size = 16 }: { name: keyof typeof paths; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {paths[name]}
+    </svg>
+  );
+}
+
+// Pie chart: top 60° black, rest accent red; thin outline only in dark mode (--logo-ring).
+export function Logo({ size = 28, label = 'PieCard Logo' }: { size?: number; label?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" role="img" aria-label={label}>
+      <circle cx="12" cy="12" r="11" fill="#A71313" />
+      <path d="M12 12L6.5 2.47A11 11 0 0 1 17.5 2.47Z" fill="#111111" />
+      <circle cx="12" cy="12" r="11" fill="none" stroke="var(--logo-ring)" strokeWidth="0.75" />
+    </svg>
+  );
+}
+
+const palette = [['#C7D2FE', '#1E1B4B'], ['#FBCFE8', '#500724'], ['#BBF7D0', '#052E16'], ['#FDE68A', '#422006'], ['#FED7AA', '#431407'], ['#E9D5FF', '#3B0764']];
+
+export const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+
+export function Avatar({ id, name, size = 22, children }: { id: string; name: string; size?: number; children?: ReactNode }) {
+  let h = 0;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) | 0;
+  const [bg, fg] = palette[Math.abs(h) % palette.length];
+  return (
+    <span className="avatar" aria-hidden="true" style={{ width: size, height: size, background: bg, color: fg, fontSize: Math.round(size * 0.38) }}>
+      {initials(name)}{children}
+    </span>
+  );
+}
