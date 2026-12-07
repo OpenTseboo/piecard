@@ -1,6 +1,6 @@
 # PieCard
 
-Team-Chat, mandantenfähig: jeder Tenant hat eine eigene Domain, der Host-Header wählt den Workspace. Stand: Meilenstein M1 (Tenants, Auth, Kontoverwaltung, Unterhaltungen, Echtzeit-Nachrichten, Sidebar, Hell/Dunkel).
+Team-Chat, mandantenfähig: jeder Tenant hat eine eigene Domain, der Host-Header wählt den Workspace. Stand: Meilenstein M2. M1: Tenants, Auth, Kontoverwaltung, Unterhaltungen, Echtzeit-Nachrichten, Sidebar, Hell/Dunkel. M2: Antwort mit Zitat, Reaktionen, Threads, Anhänge, Sprachnachrichten mit Transkript, Gelesen-Status, Suche (⌘K), Bearbeiten/Löschen.
 
 ## Setup
 
@@ -32,6 +32,7 @@ E2E nutzt den Tenant `127.0.0.1` (wird bei jedem Lauf neu angelegt); der Dev-Ten
   - Mandantentrennung per Row Level Security: `withTenant()` setzt `app.workspace_id` pro Transaktion. Die App verbindet sich als `piecard_app` (weder Owner noch Superuser), damit RLS greift. Migrationen und CLI laufen als Owner `piecard`.
   - Auth: Passwort (scrypt), Magic Link (15 min), Einladungen (7 Tage), TOTP-2FA, Sessions als gehashte Tokens im Cookie `pc_session`. Rate-Limit per Redis.
 - `apps/realtime`: WebSocket-Server. Prüft ein HMAC-Token (60 s, von web ausgestellt) und verteilt Events aus dem Redis-Kanal `piecard:events` an die Sockets der Empfänger. Kein DB-Zugriff.
+- Anhänge: `POST /api/upload` streamt den Body auf die Platte (`UPLOAD_DIR`, max. 100 MB, 60 Uploads/h), `GET /api/files/<id>` liefert nur an Teilnehmer der Unterhaltung (Range für Audio, HTML/SVG nur als Download). `sendMessage` bindet fertige Uploads an die Nachricht. Sprachnachrichten (Opus, max. 10 min) transkribiert nach dem Upload ein Whisper-Container (`TRANSCRIBE_URL`, abschaltbar per `workspace.transcripts`); das fertige Transkript kommt als Message-Update über Realtime.
 - Nach jedem (Re-)Connect holt der Client verpasste Nachrichten nach. Doppelte Sends verhindert ein Unique-Constraint auf `(author_id, client_id)`.
 
 ## Installation (Self-Hosting)
@@ -58,5 +59,8 @@ Das Image baut `.github/workflows/image.yml` bei jedem Push auf `master`.
 - **Konten pro Tenant, keine Membership-Tabelle.** `user` hat `workspace_id` und `role`; wer in zwei Tenants ist, hat zwei Konten. Das ist einfacher, und RLS deckt so auch die Nutzer ab.
 - **Realtime nur als Redis-Fan-out ohne DB.** Rechte prüft web vor dem Publish; der Realtime-Service muss keine Daten kennen.
 - **2FA-Einrichtung ohne QR-Code.** Secret als Text plus `otpauth://`-Link, keine zusätzliche Dependency.
+- **Anhänge auf lokalem Volume statt S3.** `lib/files.ts` speichert unter `UPLOAD_DIR` (`<workspace>/<uuid>`); Transkription läuft per `after()` im Web-Prozess statt in einer Job-Queue.
+- **Emoji-Picker mit kuratierter Auswahl** (DE/EN-Stichwörter) statt vollem Unicode-Katalog, keine Dependency.
+- **Ungebundene Uploads** (hochgeladen, nie gesendet) werden noch nicht aufgeräumt; ein Transkript bleibt leer, wenn der Server mitten im Job neu startet.
 - **Gäste** zählen bis M4 als 0; Gästeräume lassen sich anlegen, Gast-Konten gibt es noch nicht.
-- **Später:** weitere Settings-Bereiche, Markdown, Entwürfe, Tipp-Indikator, Präsenz, Suche, TOTP-Replay-Schutz.
+- **Später:** weitere Settings-Bereiche, Markdown, Entwürfe, Tipp-Indikator, Präsenz, TOTP-Replay-Schutz.

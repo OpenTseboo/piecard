@@ -8,12 +8,24 @@ export const redis = () => (g.pcRedis ??= createClient({ url: process.env.REDIS_
 
 // Realtime fan-out, see apps/realtime/server.ts.
 export type RtEvent =
-  | { type: 'message'; message: MessageDto }
+  | { type: 'message'; message: MessageDto; new?: true } // new, or changed (edit, delete, reaction, thread stats, transcript): replaces by id
+  | { type: 'read'; conversationId: string; userId: string; messageId: number; at: string }
   | { type: 'conversation'; conversationId: string }
   | { type: 'logout' };
 
+export type AttachmentDto = {
+  id: string; kind: 'file' | 'image' | 'voice'; name: string; mime: string; size: number;
+  durationMs: number | null; waveform: number[] | null; transcript: string | null;
+};
+
 export type MessageDto = {
   id: number; conversationId: string; authorId: string; authorName: string; clientId: string; text: string; createdAt: string;
+  editedAt: string | null; deleted: boolean;
+  replyTo: { id: number; authorName: string; text: string; deleted: boolean; attachment: AttachmentDto | null } | null;
+  threadRootId: number | null; alsoInChannel: boolean;
+  thread: { count: number; lastAt: string; authors: { id: string; name: string }[] } | null; // only on thread roots
+  reactions: { emoji: string; users: { id: string; name: string }[] }[];
+  attachments: AttachmentDto[];
 };
 
 export async function publish(workspaceId: string, userIds: string[], event: RtEvent) {

@@ -1,10 +1,10 @@
-import { and, asc, desc, eq, gt, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { cache } from 'react';
 import { requireUser } from './auth';
 import { withTenant, type Tx } from './db';
 import type { Kind } from './permissions';
-import type { MessageDto } from './redis';
-import { conversation, message, participant, user } from './schema';
+import type { AttachmentDto, MessageDto } from './redis';
+import { attachment, conversation, message, participant, reaction, user } from './schema';
 
 export type Conv = {
   id: string; kind: Kind; name: string | null; description: string | null; title: string;
@@ -19,7 +19,7 @@ export async function listConversations(tx: Tx, me: string): Promise<Conv[]> {
   const rows = await tx.select({
     c: conversation,
     myRole: participant.role,
-    unread: sql<number>`(select count(*)::int from message m where m.conversation_id = "conversation"."id" and m.id > "participant"."last_read_message_id" and m.author_id <> ${me})`,
+    unread: sql<number>`(select count(*)::int from message m where m.conversation_id = "conversation"."id" and m.id > "participant"."last_read_message_id" and m.author_id <> ${me} and m.deleted_at is null and (m.thread_root_id is null or m.also_in_channel))`,
   }).from(participant).innerJoin(conversation, eq(conversation.id, participant.conversationId))
     .where(eq(participant.userId, me)).orderBy(desc(conversation.lastMessageAt));
   if (!rows.length) return [];
@@ -44,20 +44,90 @@ export async function isParticipant(tx: Tx, conversationId: string, userId: stri
   return p;
 }
 
-export const toDto = (m: typeof message.$inferSelect, authorName: string): MessageDto => ({
-  id: m.id, conversationId: m.conversationId, authorId: m.authorId, authorName, clientId: m.clientId,
-  text: m.body.text, createdAt: m.createdAt.toISOString(),
+const attDto = (a: typeof attachment.$inferSelect): AttachmentDto => ({
+  id: a.id, kind: a.kind, name: a.name, mime: a.mime, size: a.size, durationMs: a.durationMs, waveform: a.waveform, transcript: a.transcript,
 });
+
+// Message rows → DTOs with reactions, attachments, quoted message and thread stats, in five batched queries.
+async function hydrate(tx: Tx, rows: { m: typeof message.$inferSelect; name: string }[]): Promise<MessageDto[]> {
+  if (!rows.length) return [];
+  const ids = rows.map((r) => r.m.id);
+  const replyIds = [...new Set(rows.map((r) => r.m.replyToId).filter((x): x is number => !!x))];
+  const [reacts, atts, quoted, threads] = await Promise.all([
+    tx.select({ messageId: reaction.messageId, emoji: reaction.emoji, id: user.id, name: user.name }).from(reaction)
+      .innerJoin(user, eq(user.id, reaction.userId)).where(inArray(reaction.messageId, ids)).orderBy(asc(reaction.createdAt)),
+    tx.select().from(attachment).where(inArray(attachment.messageId, [...ids, ...replyIds])).orderBy(asc(attachment.createdAt)),
+    replyIds.length ? tx.select({ m: message, name: user.name }).from(message).innerJoin(user, eq(user.id, message.authorId)).where(inArray(message.id, replyIds)) : [],
+    tx.select({
+      root: message.threadRootId, count: sql<number>`count(*)::int`, lastAt: sql<string>`max(${message.createdAt})`,
+      authors: sql<string[]>`(array_agg(distinct ${message.authorId}))[1:3]`,
+    }).from(message).where(and(inArray(message.threadRootId, ids), isNull(message.deletedAt))).groupBy(message.threadRootId),
+  ]);
+  const names = new Map<string, string>(rows.map((r) => [r.m.authorId, r.name]));
+  const missing = [...new Set(threads.flatMap((t) => t.authors))].filter((id) => !names.has(id));
+  if (missing.length) for (const u of await tx.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, missing))) names.set(u.id, u.name);
+
+  return rows.map(({ m, name }) => {
+    const reactions: MessageDto['reactions'] = [];
+    for (const r of reacts.filter((x) => x.messageId === m.id)) {
+      const chip = reactions.find((c) => c.emoji === r.emoji);
+      if (chip) chip.users.push({ id: r.id, name: r.name }); else reactions.push({ emoji: r.emoji, users: [{ id: r.id, name: r.name }] });
+    }
+    const q = quoted.find((x) => x.m.id === m.replyToId);
+    const t = threads.find((x) => x.root === m.id);
+    const gone = !!m.deletedAt;
+    return {
+      id: m.id, conversationId: m.conversationId, authorId: m.authorId, authorName: name, clientId: m.clientId,
+      text: gone ? '' : m.body.text, createdAt: m.createdAt.toISOString(), editedAt: m.editedAt?.toISOString() ?? null, deleted: gone,
+      replyTo: q ? {
+        id: q.m.id, authorName: q.name, deleted: !!q.m.deletedAt, text: q.m.deletedAt ? '' : q.m.body.text.split('\n')[0].slice(0, 200),
+        attachment: q.m.deletedAt ? null : (atts.find((a) => a.messageId === q.m.id) && attDto(atts.find((a) => a.messageId === q.m.id)!)) ?? null,
+      } : null,
+      threadRootId: m.threadRootId, alsoInChannel: m.alsoInChannel,
+      thread: t ? { count: t.count, lastAt: new Date(t.lastAt).toISOString(), authors: t.authors.map((id) => ({ id, name: names.get(id) ?? '?' })) } : null,
+      reactions: gone ? [] : reactions,
+      attachments: gone ? [] : atts.filter((a) => a.messageId === m.id).map(attDto),
+    };
+  });
+}
+
+const selectRows = (tx: Tx) => tx.select({ m: message, name: user.name }).from(message).innerJoin(user, eq(user.id, message.authorId));
+
+export async function getMessage(tx: Tx, id: number) {
+  const [dto] = await hydrate(tx, await selectRows(tx).where(eq(message.id, id)));
+  return dto;
+}
 
 export const PAGE = 50;
 
-// Newest PAGE messages before `before`, or everything after `after` (catch-up after reconnect). Ascending.
-export async function listMessages(tx: Tx, conversationId: string, opts: { before?: number; after?: number } = {}) {
-  const where = [eq(message.conversationId, conversationId)];
+// Main log: messages without thread, plus thread replies posted "also in channel". Ascending.
+//   before: PAGE older ones · after: everything newer (catch-up after reconnect)
+//   from: PAGE before this id and everything from it on (jump to a message: search, quote)
+//   thread: root plus all its replies
+export async function listMessages(tx: Tx, conversationId: string, opts: { before?: number; after?: number; from?: number; thread?: number } = {}) {
+  const conv = eq(message.conversationId, conversationId);
+  if (opts.thread) {
+    return hydrate(tx, await selectRows(tx).where(and(conv, or(eq(message.id, opts.thread), eq(message.threadRootId, opts.thread)))).orderBy(asc(message.id)));
+  }
+  const log = and(conv, or(isNull(message.threadRootId), eq(message.alsoInChannel, true)));
+  if (opts.from) {
+    const older = await selectRows(tx).where(and(log, lt(message.id, opts.from))).orderBy(desc(message.id)).limit(PAGE);
+    const newer = await selectRows(tx).where(and(log, gte(message.id, opts.from))).orderBy(asc(message.id)).limit(500);
+    return hydrate(tx, [...older.reverse(), ...newer]);
+  }
+  const where = [log];
   if (opts.before) where.push(lt(message.id, opts.before));
   if (opts.after) where.push(gt(message.id, opts.after));
-  const rows = await tx.select({ m: message, name: user.name }).from(message).innerJoin(user, eq(user.id, message.authorId))
-    .where(and(...where)).orderBy(opts.after ? asc(message.id) : desc(message.id)).limit(opts.after ? 500 : PAGE);
-  const list = rows.map((r) => toDto(r.m, r.name));
-  return opts.after ? list : list.reverse();
+  const rows = await selectRows(tx).where(and(...where)).orderBy(opts.after ? asc(message.id) : desc(message.id)).limit(opts.after ? 500 : PAGE);
+  return hydrate(tx, opts.after ? rows : rows.reverse());
 }
+
+// "Seen by": read position of every other participant. Empty for users who switched receipts off, and those users are left out.
+export async function readStates(tx: Tx, conversationId: string, me: { id: string; readReceipts: boolean }) {
+  if (!me.readReceipts) return [];
+  return tx.select({ userId: participant.userId, name: user.name, messageId: participant.lastReadMessageId, at: participant.lastReadAt })
+    .from(participant).innerJoin(user, eq(user.id, participant.userId))
+    .where(and(eq(participant.conversationId, conversationId), ne(participant.userId, me.id), eq(user.readReceipts, true)))
+    .then((rows) => rows.map((r) => ({ ...r, at: r.at?.toISOString() ?? null })));
+}
+export type ReadState = Awaited<ReturnType<typeof readStates>>[number];

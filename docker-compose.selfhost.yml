@@ -48,6 +48,9 @@ services:
       APP_BASE_URL: ${APP_BASE_URL:-}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-PieCard <noreply@localhost>}
+      UPLOAD_DIR: /data/uploads
+      TRANSCRIBE_URL: http://transcribe:9000
+    volumes: ["uploads:/data/uploads"]
     ports: ["${APP_PORT:-3000}:3000"]
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1"]
@@ -55,6 +58,16 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
+
+  # Voice message transcripts (Whisper on CPU, de/en auto-detected). Optional: delete this service and TRANSCRIBE_URL to turn them off.
+  transcribe:
+    image: onerahmet/openai-whisper-asr-webservice:latest
+    restart: unless-stopped
+    environment:
+      ASR_ENGINE: faster_whisper
+      ASR_MODEL: small
+    volumes: ["whisper-cache:/root/.cache"]
+    expose: ["9000"]
 
   realtime:
     <<: *app
@@ -82,3 +95,5 @@ services:
 
 volumes:
   pgdata:
+  uploads:
+  whisper-cache:

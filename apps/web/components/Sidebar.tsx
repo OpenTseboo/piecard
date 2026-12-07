@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Conv } from '@/lib/chat';
 import { useT } from './I18n';
 import { useRealtime } from './Realtime';
+import { Search } from './Search';
 import { Avatar, Icon } from './ui';
 
 export function Sidebar({ workspaceName, me, items: initial }: { workspaceName: string; me: string; items: Conv[] }) {
@@ -18,7 +19,7 @@ export function Sidebar({ workspaceName, me, items: initial }: { workspaceName: 
   useRealtime((e) => {
     if (e.type === 'conversation') return router.refresh();
     if (e.type === 'open') { if (opened.current) router.refresh(); opened.current = true; return; }
-    if (e.type !== 'message') return;
+    if (e.type !== 'message' || !e.new || (e.message.threadRootId && !e.message.alsoInChannel)) return; // edits, reactions, thread-only replies
     const { conversationId, authorId } = e.message;
     if (!items.some((c) => c.id === conversationId)) return router.refresh();
     setItems((list) => {
@@ -54,6 +55,7 @@ export function Sidebar({ workspaceName, me, items: initial }: { workspaceName: 
         <span>{workspaceName}</span>
         <Link href="/new" className="icon-btn raised" aria-label={t('sidebar.new')}><Icon name="edit" /></Link>
       </div>
+      <Search items={items} />
       <nav className="sidebar-list">
         {section(t('sidebar.dms'), items.filter((c) => c.kind === 'dm' || c.kind === 'group_dm'))}
         {section(t('sidebar.groups'), items.filter((c) => c.kind === 'group'))}

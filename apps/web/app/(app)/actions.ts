@@ -1,12 +1,13 @@
 'use server';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
-import { isParticipant, listMessages, toDto } from '@/lib/chat';
+import { getMessage, isParticipant, listMessages } from '@/lib/chat';
 import { withTenant, type Tx } from '@/lib/db';
+import { removeFiles } from '@/lib/files';
 import { canAddMembers, canEditRoom, kindFor, validateNewConversation } from '@/lib/permissions';
 import { publish, realtimeToken as issueRt } from '@/lib/redis';
-import { conversation, message, participant, user } from '@/lib/schema';
+import { attachment, conversation, message, participant, reaction, user } from '@/lib/schema';
 
 export async function realtimeToken() {
   const s = await requireUser();
@@ -16,28 +17,103 @@ export async function realtimeToken() {
 const memberIds = async (tx: Tx, conversationId: string) =>
   (await tx.select({ id: participant.userId }).from(participant).where(eq(participant.conversationId, conversationId))).map((r) => r.id);
 
-export async function sendMessage(conversationId: string, clientId: string, text: string) {
+export type SendOpts = { replyToId?: number; threadRootId?: number; alsoInChannel?: boolean; attachmentIds?: string[] };
+
+// Message ids from the client must belong to this conversation.
+const inConversation = async (tx: Tx, conversationId: string, id: number) =>
+  !!(await tx.select({ id: message.id }).from(message).where(and(eq(message.id, id), eq(message.conversationId, conversationId))))[0];
+
+export async function sendMessage(conversationId: string, clientId: string, text: string, opts: SendOpts = {}) {
   const { user: me, workspace: ws } = await requireUser();
   text = text.trim();
-  if (!text || text.length > 20_000 || !clientId) throw new Error('invalid message');
+  const attachmentIds = (opts.attachmentIds ?? []).slice(0, 20);
+  if ((!text && !attachmentIds.length) || text.length > 20_000 || !clientId) throw new Error('invalid message');
   const res = await withTenant(ws.id, async (tx) => {
     if (!(await isParticipant(tx, conversationId, me.id))) throw new Error('not a participant');
-    const [row] = await tx.insert(message).values({ workspaceId: ws.id, conversationId, authorId: me.id, clientId, body: { text } })
-      .onConflictDoNothing({ target: [message.authorId, message.clientId] }).returning();
+    for (const id of [opts.replyToId, opts.threadRootId]) if (id && !(await inConversation(tx, conversationId, id))) throw new Error('invalid reference');
+    const [row] = await tx.insert(message).values({
+      workspaceId: ws.id, conversationId, authorId: me.id, clientId, body: { text },
+      replyToId: opts.replyToId ?? null, threadRootId: opts.threadRootId ?? null, alsoInChannel: !!(opts.threadRootId && opts.alsoInChannel),
+    }).onConflictDoNothing({ target: [message.authorId, message.clientId] }).returning();
     if (!row) { // retry of an already stored message
-      const [old] = await tx.select().from(message).where(and(eq(message.authorId, me.id), eq(message.clientId, clientId)));
-      return { dto: toDto(old, me.name), recipients: [] as string[] };
+      const [old] = await tx.select({ id: message.id }).from(message).where(and(eq(message.authorId, me.id), eq(message.clientId, clientId)));
+      return { dtos: [await getMessage(tx, old.id)], recipients: [] as string[] };
+    }
+    if (attachmentIds.length) {
+      await tx.update(attachment).set({ messageId: row.id }).where(and(inArray(attachment.id, attachmentIds), eq(attachment.uploaderId, me.id),
+        eq(attachment.conversationId, conversationId), isNull(attachment.messageId)));
     }
     await tx.update(conversation).set({ lastMessageAt: row.createdAt }).where(eq(conversation.id, conversationId));
-    await tx.update(participant).set({ lastReadMessageId: row.id })
+    await tx.update(participant).set({ lastReadMessageId: row.id, lastReadAt: row.createdAt })
       .where(and(eq(participant.conversationId, conversationId), eq(participant.userId, me.id)));
-    return { dto: toDto(row, me.name), recipients: await memberIds(tx, conversationId) };
+    const dtos = [await getMessage(tx, row.id)];
+    if (row.threadRootId) dtos.push(await getMessage(tx, row.threadRootId)); // new thread stats
+    return { dtos, recipients: await memberIds(tx, conversationId) };
   });
-  await publish(ws.id, res.recipients, { type: 'message', message: res.dto });
-  return res.dto;
+  const [dto, root] = res.dtos;
+  await publish(ws.id, res.recipients, { type: 'message', message: dto, new: true });
+  if (root) await publish(ws.id, res.recipients, { type: 'message', message: root });
+  return dto;
 }
 
-export async function fetchMessages(conversationId: string, opts: { before?: number; after?: number }) {
+// Re-reads a changed message and pushes it to all members; also the thread root (stats) and messages quoting it.
+async function changed(tx: Tx, wsId: string, id: number) {
+  const dto = await getMessage(tx, id);
+  const out = [dto];
+  if (dto.threadRootId) out.push(await getMessage(tx, dto.threadRootId));
+  // ponytail: one query per quoting message, fine for typical reply counts
+  for (const q of await tx.select({ id: message.id }).from(message).where(eq(message.replyToId, id)).limit(50)) out.push(await getMessage(tx, q.id));
+  return { out, recipients: await memberIds(tx, dto.conversationId), wsId };
+}
+const push = async (r: Awaited<ReturnType<typeof changed>>) => { for (const m of r.out) await publish(r.wsId, r.recipients, { type: 'message', message: m }); };
+
+async function ownMessage(id: number) {
+  const { user: me, workspace: ws } = await requireUser();
+  return { me, ws, guard: async (tx: Tx) => {
+    const [m] = await tx.select().from(message).where(and(eq(message.id, id), eq(message.authorId, me.id), isNull(message.deletedAt)));
+    if (!m || !(await isParticipant(tx, m.conversationId, me.id))) throw new Error('forbidden');
+    return m;
+  } };
+}
+
+// Own messages only, no time limit.
+export async function editMessage(id: number, text: string) {
+  text = text.trim();
+  if (!text || text.length > 20_000) throw new Error('invalid message');
+  const { ws, guard } = await ownMessage(id);
+  await push(await withTenant(ws.id, async (tx) => {
+    const m = await guard(tx);
+    if (m.body.text !== text) await tx.update(message).set({ body: { text }, editedAt: new Date() }).where(eq(message.id, id));
+    return changed(tx, ws.id, id);
+  }));
+}
+
+// Leaves "message deleted": body emptied, reactions and attachments (rows and files) removed.
+export async function deleteMessage(id: number) {
+  const { ws, guard } = await ownMessage(id);
+  await push(await withTenant(ws.id, async (tx) => {
+    await guard(tx);
+    await tx.update(message).set({ body: { text: '' }, deletedAt: new Date() }).where(eq(message.id, id));
+    await tx.delete(reaction).where(eq(reaction.messageId, id));
+    await removeFiles(tx, id);
+    return changed(tx, ws.id, id);
+  }));
+}
+
+// Toggle. The primary key (message, user, emoji) makes double clicks harmless.
+export async function toggleReaction(id: number, emoji: string) {
+  const { user: me, workspace: ws } = await requireUser();
+  if (!emoji || emoji.length > 16) throw new Error('invalid emoji');
+  await push(await withTenant(ws.id, async (tx) => {
+    const [m] = await tx.select().from(message).where(and(eq(message.id, id), isNull(message.deletedAt)));
+    if (!m || !(await isParticipant(tx, m.conversationId, me.id))) throw new Error('forbidden');
+    const gone = await tx.delete(reaction).where(and(eq(reaction.messageId, id), eq(reaction.userId, me.id), eq(reaction.emoji, emoji))).returning();
+    if (!gone.length) await tx.insert(reaction).values({ workspaceId: ws.id, messageId: id, userId: me.id, emoji }).onConflictDoNothing();
+    return changed(tx, ws.id, id);
+  }));
+}
+
+export async function fetchMessages(conversationId: string, opts: { before?: number; after?: number; from?: number; thread?: number }) {
   const { user: me, workspace: ws } = await requireUser();
   return withTenant(ws.id, async (tx) => {
     if (!(await isParticipant(tx, conversationId, me.id))) throw new Error('not a participant');
@@ -45,10 +121,18 @@ export async function fetchMessages(conversationId: string, opts: { before?: num
   });
 }
 
+// Receipts go out only when both sides have them on: readStates() filters the receiving side.
 export async function markRead(conversationId: string, messageId: number) {
   const { user: me, workspace: ws } = await requireUser();
-  await withTenant(ws.id, (tx) => tx.update(participant).set({ lastReadMessageId: sql`greatest(${participant.lastReadMessageId}, ${messageId})` })
-    .where(and(eq(participant.conversationId, conversationId), eq(participant.userId, me.id))));
+  const res = await withTenant(ws.id, async (tx) => {
+    const [p] = await tx.update(participant).set({ lastReadMessageId: messageId, lastReadAt: new Date() })
+      .where(and(eq(participant.conversationId, conversationId), eq(participant.userId, me.id), lt(participant.lastReadMessageId, messageId))).returning();
+    if (!p || !me.readReceipts) return null;
+    const others = await tx.select({ id: participant.userId }).from(participant).innerJoin(user, eq(user.id, participant.userId))
+      .where(and(eq(participant.conversationId, conversationId), ne(participant.userId, me.id), eq(user.readReceipts, true)));
+    return { at: p.lastReadAt!.toISOString(), ids: others.map((o) => o.id) };
+  });
+  if (res) await publish(ws.id, res.ids, { type: 'read', conversationId, userId: me.id, messageId, at: res.at });
 }
 
 // Only active accounts of this workspace (RLS) can be added.

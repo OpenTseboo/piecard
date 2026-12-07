@@ -14,6 +14,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
         <Link href="/" className="row muted" style={{ gap: 8, marginBottom: 16, textDecoration: 'none', fontSize: 13 }}><Icon name="back" />{t('settings.back')}</Link>
         <div style={{ padding: '4px 10px 8px', fontSize: 18, fontWeight: 700 }}>{t('settings.title')}</div>
         <SettingsLink href="/settings/appearance">{t('settings.appearance')}</SettingsLink>
+        <SettingsLink href="/settings/messages">{t('settings.messages')}</SettingsLink>
         {me.role === 'admin' && <>
           <div className="section-label" style={{ margin: '16px 0 4px' }}>{t('settings.workspaceAdmin')}</div>
           <SettingsLink href="/settings/accounts">{t('settings.accounts')}</SettingsLink>

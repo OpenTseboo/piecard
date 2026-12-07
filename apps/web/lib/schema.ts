@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, index, jsonb, pgPolicy, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, index, integer, jsonb, pgPolicy, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 
 // Every content table carries workspace_id and this policy. The app connects as piecard_app
 // (no owner, no superuser) and sets app.workspace_id per transaction (lib/db.ts withTenant).
@@ -15,6 +15,7 @@ export const workspace = pgTable('workspace', {
   tenantDomain: text().notNull().unique(),
   guestPolicy: jsonb().notNull().default({ guests_see_history: true }),
   retention: jsonb().notNull().default({}),
+  transcripts: boolean().notNull().default(true), // voice message transcripts (Whisper), switchable per workspace
   createdAt: ts().notNull().defaultNow(),
 });
 
@@ -31,6 +32,8 @@ export const user = pgTable('user', {
   totpSecret: text(),
   totpRequired: boolean().notNull().default(false),
   lastActiveAt: ts(),
+  readReceipts: boolean().notNull().default(true), // off: sends none and sees none
+  quickReactions: jsonb().$type<string[]>(),
   createdAt: ts().notNull().defaultNow(),
 }, (t) => [unique().on(t.workspaceId, t.email), tenant()]);
 
@@ -64,6 +67,7 @@ export const participant = pgTable('participant', {
   userId: uuid().notNull().references(() => user.id, { onDelete: 'cascade' }),
   role: text({ enum: ['admin', 'member'] }).notNull().default('member'),
   lastReadMessageId: bigint({ mode: 'number' }).notNull().default(0),
+  lastReadAt: ts(),
 }, (t) => [primaryKey({ columns: [t.conversationId, t.userId] }), index().on(t.userId), tenant()]);
 
 export const message = pgTable('message', {
@@ -73,5 +77,40 @@ export const message = pgTable('message', {
   authorId: uuid().notNull().references(() => user.id),
   clientId: text().notNull(), // dedupes retries from the offline queue
   body: jsonb().$type<{ text: string }>().notNull(),
+  replyToId: bigint({ mode: 'number' }), // answer with quote, shown in the main log
+  threadRootId: bigint({ mode: 'number' }), // thread reply, shown in the thread panel
+  alsoInChannel: boolean().notNull().default(false), // thread reply that is also posted to the log
+  editedAt: ts(),
+  deletedAt: ts(), // body is emptied, "message deleted" stays
   createdAt: ts().notNull().defaultNow(),
-}, (t) => [unique().on(t.authorId, t.clientId), index().on(t.conversationId, t.id), tenant()]);
+}, (t) => [
+  unique().on(t.authorId, t.clientId), index().on(t.conversationId, t.id), index().on(t.threadRootId),
+  index('message_search').using('gin', sql`to_tsvector('german', ${t.body}->>'text')`),
+  tenant(),
+]);
+
+export const reaction = pgTable('reaction', {
+  workspaceId: workspaceId(),
+  messageId: bigint({ mode: 'number' }).notNull().references(() => message.id, { onDelete: 'cascade' }),
+  userId: uuid().notNull().references(() => user.id, { onDelete: 'cascade' }),
+  emoji: text().notNull(),
+  createdAt: ts().notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.messageId, t.userId, t.emoji] }), tenant()]);
+
+// Uploaded before the message is sent (messageId null), bound to it on send. Files live on disk under storageKey.
+export const attachment = pgTable('attachment', {
+  id: uuid().primaryKey().defaultRandom(),
+  workspaceId: workspaceId(),
+  conversationId: uuid().notNull().references(() => conversation.id, { onDelete: 'cascade' }),
+  messageId: bigint({ mode: 'number' }).references(() => message.id, { onDelete: 'cascade' }),
+  uploaderId: uuid().notNull().references(() => user.id),
+  kind: text({ enum: ['file', 'image', 'voice'] }).notNull(),
+  storageKey: text().notNull(),
+  name: text().notNull(),
+  mime: text().notNull(),
+  size: bigint({ mode: 'number' }).notNull(),
+  durationMs: integer(),
+  waveform: jsonb().$type<number[]>(),
+  transcript: text(),
+  createdAt: ts().notNull().defaultNow(),
+}, (t) => [index().on(t.messageId), index().on(t.conversationId), tenant()]);

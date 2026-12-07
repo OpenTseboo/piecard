@@ -1,25 +1,35 @@
 import { and, asc, eq, notInArray } from 'drizzle-orm';
 import { notFound } from 'next/navigation';
 import { Conversation } from '@/components/Conversation';
+import { Thread } from '@/components/Thread';
 import { Avatar, Icon } from '@/components/ui';
 import { requireUser } from '@/lib/auth';
-import { getMyConversations, listMessages, PAGE } from '@/lib/chat';
+import { getMyConversations, listMessages, PAGE, readStates } from '@/lib/chat';
 import { withTenant } from '@/lib/db';
 import { getT } from '@/lib/i18n-server';
 import { canAddMembers, canEditRoom } from '@/lib/permissions';
 import { user } from '@/lib/schema';
 import { addMembers, setGuestsAllowed } from '../../actions';
 
-export default async function ConversationPage({ params }: { params: Promise<{ id: string }> }) {
+const QUICK = ['👍', '❤️', '😂', '✅'];
+const num = (v?: string) => (v && /^\d+$/.test(v) ? Number(v) : undefined);
+
+// ?m=<id> jumps to a message (search, links), ?thread=<root> opens the thread panel instead of Details.
+export default async function ConversationPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ m?: string; thread?: string }> }) {
   const { id } = await params;
+  const sp = await searchParams;
+  const thread = num(sp.thread), focus = num(sp.m);
   const { user: me, workspace: ws } = await requireUser();
   const c = (await getMyConversations()).find((x) => x.id === id);
   if (!c) notFound(); // also for rooms the user is not in: no hint that they exist
   const t = await getT();
   const m = { wsRole: me.role, roomRole: c.myRole };
+  const quick = me.quickReactions?.length ? me.quickReactions : QUICK;
   const isRoom = c.kind === 'group' || c.kind === 'guest_room';
-  const [messages, addable] = await withTenant(ws.id, async (tx) => [
-    await listMessages(tx, id),
+  const [messages, threadItems, reads, addable] = await withTenant(ws.id, async (tx) => [
+    await listMessages(tx, id, focus && focus !== thread ? { from: focus } : {}),
+    thread ? await listMessages(tx, id, { thread }) : [],
+    await readStates(tx, id, me),
     canAddMembers(c.kind, m)
       ? await tx.select({ id: user.id, name: user.name }).from(user)
         .where(and(eq(user.status, 'active'), notInArray(user.id, c.members.map((x) => x.id)))).orderBy(asc(user.name))
@@ -44,10 +54,15 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
             {c.members.length > 3 && <span className="avatar" style={{ width: 28, height: 28, background: 'var(--neutral)', color: 'var(--text-2)', fontSize: 11 }}>+{c.members.length - 3}</span>}
           </div>
         </header>
-        <Conversation key={id} id={id} me={{ id: me.id, name: me.name }} title={c.title} guests={c.kind === 'guest_room'} initial={messages} hasMore={messages.length >= PAGE} />
+        <Conversation key={id} id={id} me={{ id: me.id, name: me.name }} quick={quick} title={c.title} guests={c.kind === 'guest_room'}
+          initial={messages} hasMore={messages.length >= PAGE} reads={reads} receipts={me.readReceipts}
+          focus={focus && messages.some((x) => x.id === focus) ? focus : undefined} />
       </main>
 
-      <aside className="details" aria-label={t('details.label')}>
+      {thread && threadItems.length > 0 ? (
+        <Thread key={thread} conversationId={id} root={thread} me={{ id: me.id, name: me.name }} quick={quick} initial={threadItems}
+          guests={c.kind === 'guest_room'} focus={focus} />
+      ) : <aside className="details" aria-label={t('details.label')}>
         <h2>{t('details.title')}</h2>
         <div className="card">
           <div className="row" style={{ gap: 8, fontWeight: 600, fontSize: 13 }}><span style={{ color: 'var(--accent-text)', display: 'flex' }}><Icon name="shield" /></span>{t(isRoom ? 'details.private' : 'details.privateDm')}</div>
@@ -79,7 +94,7 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
             <button className="btn small" style={{ alignSelf: 'flex-start' }}>{t('common.save')}</button>
           </form>
         )}
-      </aside>
+      </aside>}
     </>
   );
 }

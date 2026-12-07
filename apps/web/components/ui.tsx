@@ -9,10 +9,17 @@ const paths = {
   users: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6" /></>,
   x: <path d="M6 6l12 12M18 6L6 18" />,
   send: <path d="M4 12l16-8-6 16-2.5-6.5z" />,
+  reply: <><path d="M9 14L4 9l5-5" /><path d="M4 9h11a5 5 0 0 1 5 5v5" /></>,
+  thread: <path d="M4 5h16v11H9l-5 4z" />,
+  smilePlus: <><path d="M20 12a8 8 0 1 1-8-8" /><path d="M8.5 14a4 4 0 0 0 7 0M19 2v6M16 5h6" /></>,
   back: <path d="M15 18l-6-6 6-6" />,
   search: <><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></>,
   shield: <path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" />,
   more: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
+  clip: <path d="M20 11.5l-8.5 8.5a5 5 0 0 1-7-7L13 4.5a3.3 3.3 0 0 1 4.7 4.7L9.2 17.7a1.7 1.7 0 0 1-2.4-2.4L14.5 7.6" />,
+  mic: <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></>,
+  file: <><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></>,
+  download: <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />,
 };
 
 export function Icon({ name, size = 16 }: { name: keyof typeof paths; size?: number }) {

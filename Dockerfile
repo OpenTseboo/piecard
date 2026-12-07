@@ -18,6 +18,8 @@ COPY apps/realtime/package.json apps/realtime/
 RUN pnpm install --frozen-lockfile --prod && pnpm store prune
 COPY apps ./apps
 COPY --from=build --chown=node:node /app/apps/web/.next ./apps/web/.next
+# Attachments volume; a fresh named volume takes over this owner.
+RUN mkdir -p /data/uploads && chown node:node /data/uploads
 USER node
 WORKDIR /app/apps/web
 EXPOSE 3000 3001
