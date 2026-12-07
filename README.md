@@ -1,6 +1,6 @@
 # PieCard
 
-Team-Chat, mandantenfähig: jeder Tenant hat eine eigene Domain, der Host-Header wählt den Workspace. Stand: Meilenstein M5 (Web-Teil). M1: Tenants, Auth, Kontoverwaltung, Unterhaltungen, Echtzeit-Nachrichten, Sidebar, Hell/Dunkel. M2: Antwort mit Zitat, Reaktionen, Threads, Anhänge, Sprachnachrichten mit Transkript, Gelesen-Status, Suche (⌘K), Bearbeiten/Löschen. M3: Audio-/Video-Calls über LiveKit mit E2EE, Klingeln mit Ablehnen per Nachricht, Bildschirmfreigabe, gemeinsames Malen auf dem geteilten Bildschirm, Chat im Call, Moderation. M4: Gast-Links (nur Call oder Call + Raum, Gültigkeit, Nutzungen, Passcode, per E-Mail), Beitritt im Browser ohne Konto, Warteraum mit Zulassen/Ablehnen, Gast-Konten für Räume, Gast-Richtlinie und Protokoll unter Einstellungen → Gäste. M5 (Web): Klingeltöne (5 mitgeliefert, eigene hochladen), Ausnahmen pro Person und Raum (Ton, Nachrichten-Stufe, Durchklingeln), Nicht stören (manuell im Konto-Menü oder nach Zeitplan, Wiederholungsanrufe klingeln durch), Nachrichtenton und Desktop-Benachrichtigungen unter Einstellungen → Töne & Klingeltöne.
+Team-Chat, mandantenfähig: jeder Tenant hat eine eigene Domain, der Host-Header wählt den Workspace. Stand: Meilenstein M5 (Web-Teil und Desktop-App). M1: Tenants, Auth, Kontoverwaltung, Unterhaltungen, Echtzeit-Nachrichten, Sidebar, Hell/Dunkel. M2: Antwort mit Zitat, Reaktionen, Threads, Anhänge, Sprachnachrichten mit Transkript, Gelesen-Status, Suche (⌘K), Bearbeiten/Löschen. M3: Audio-/Video-Calls über LiveKit mit E2EE, Klingeln mit Ablehnen per Nachricht, Bildschirmfreigabe, gemeinsames Malen auf dem geteilten Bildschirm, Chat im Call, Moderation. M4: Gast-Links (nur Call oder Call + Raum, Gültigkeit, Nutzungen, Passcode, per E-Mail), Beitritt im Browser ohne Konto, Warteraum mit Zulassen/Ablehnen, Gast-Konten für Räume, Gast-Richtlinie und Protokoll unter Einstellungen → Gäste. M5 (Web): Klingeltöne (5 mitgeliefert, eigene hochladen), Ausnahmen pro Person und Raum (Ton, Nachrichten-Stufe, Durchklingeln), Nicht stören (manuell im Konto-Menü oder nach Zeitplan, Wiederholungsanrufe klingeln durch), Nachrichtenton und Desktop-Benachrichtigungen unter Einstellungen → Töne & Klingeltöne. Desktop-App (`apps/desktop`, Tauri): Server-Verbindung mit Erkennung über `/.well-known/piecard.json`, mehrere Workspaces, Gast-Links per `piecard://join`, Markierungen als Overlay auf dem eigenen Bildschirm, Auto-Update.
 
 ## Setup
 
@@ -54,6 +54,20 @@ Ports: web `APP_PORT` (3000), realtime `RT_PORT` (3001), LiveKit-Signaling `LK_P
 
 Das Image baut `.github/workflows/image.yml` bei jedem Push auf `master`.
 
+## Desktop-App
+
+`apps/desktop` ist eine dünne Tauri-Hülle: Die lokale Seite `src/index.html` wählt den Server, danach zeigt das Fenster die Web-App des Tenants. Änderungen an der Web-App brauchen deshalb kein neues App-Release. Eigener Code nur für Server-Wahl, Deep Links (`piecard://join/<slug-token>?domain=<tenant>`) und das Overlay (`overlay`/`overlay_strokes`, die einzigen Befehle, die Server-Seiten aufrufen dürfen; Web-Seite: `lib/desktop.ts`, `app/overlay`).
+
+```bash
+cd apps/desktop && npm ci
+npx tauri dev                      # Linux braucht libwebkit2gtk-4.1-dev
+cd src-tauri && cargo test         # Deep-Link-Prüfung
+```
+
+Rust 1.85 lokal: neue Abhängigkeiten mit `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo update` auflösen.
+
+**Release und Auto-Update:** Version in `tauri.conf.json`, `Cargo.toml` und `package.json` erhöhen, Tag `desktop-v<version>` pushen. `.github/workflows/desktop.yml` baut Windows, macOS (universal) und Linux (AppImage), signiert die Updates und veröffentlicht sie samt `latest.json` im öffentlichen Repo `OpenTseboo/piecard-releases`. Die App prüft beim Start (und über das Menü „Nach Updates suchen“), installiert und startet neu. Secrets: `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `RELEASES_TOKEN`. Ohne den privaten Schlüssel lassen sich installierte Apps nie mehr aktualisieren: sicher aufbewahren.
+
 ## Abweichungen von der Spec
 
 - **Kein Turborepo.** Zwei Apps, `pnpm -r` reicht.
@@ -78,9 +92,12 @@ Das Image baut `.github/workflows/image.yml` bei jedem Push auf `master`.
 - **Nicht stören und Klingeltonwahl entscheidet der Client;** der Zeitplan gilt in der Zeit des Geräts. Andere sehen den Mond noch nicht (Präsenz fehlt). Wiederholungsanrufe zählt jedes Gerät selbst (`localStorage`).
 - **„Nur Erwähnungen“ = `@Vorname` oder `@Voller Name` im Text,** bis es echte Erwähnungen mit Auswahl im Composer gibt. Nachrichten-Stufe pro Unterhaltung wird über die Ausnahmen gesetzt (Raum-Zeile), nicht im Raum selbst.
 - **Nicht im Web:** Klingeln auf Lautsprecher/Headset wählen (`setSinkId` fehlt in Firefox/Safari), Vibration, Push mit 2-Min-Inaktivität. Das kommt mit den Apps.
-- **TODO M5 Apps:** React-Native-App (CallKit/ConnectionService, VoIP-Push, Töne in Library/Sounds) und Tauri-Desktop-App (Server-Verbindung, Workspace-Leiste, Overlay für Markierungen); dafür ffmpeg-Transcoding der eigenen Töne.
+- **Desktop-App ohne eigene React-Oberfläche:** Sie zeigt die Web-App des Servers statt gebündelter UI-Komponenten. Anmeldung auf der Login-Seite des Servers, nicht auf dem Connect-Screen. Keine Workspace-Leiste: Wechsel über Menü „Workspaces …“ (Strg/⌘+Umschalt+O), beim Start öffnet der zuletzt genutzte.
+- **Overlay deckt den Hauptbildschirm ab** (Wayland: Vollbild); bei Freigabe eines Fensters oder zweiten Monitors sitzen die Striche falsch. Unter Linux erscheint es in der eigenen Aufnahme (kein Aufnahmeschutz).
+- **Desktop-App noch ohne Code-Signing** (Windows SmartScreen, macOS Gatekeeper warnen) und ohne native Benachrichtigungen; Updates nur beim Start.
+- **TODO Mobile:** WebView-Hülle wie Desktop, nativ nur CallKit/ConnectionService, VoIP-Push und Töne in Library/Sounds (weicht von der Spec ab: kein volles React Native). Dafür ffmpeg-Transcoding der eigenen Töne.
 - **Klingel-Timeout (45 s) per `after()` im Web-Prozess** statt Job-Queue; ein Neustart in dem Fenster lässt den verpassten Anruf aus.
-- **Markierungen sieht der Teilende nur in der PieCard-Vorschau,** nicht auf seinem echten Bildschirm (dafür bräuchte es die Desktop-App).
+- **Markierungen sieht der Teilende im Browser nur in der PieCard-Vorschau;** auf dem echten Bildschirm nur in der Desktop-App.
 - **Mobile und Desktop-Teile des Call-Screens** folgen mit den jeweiligen Apps.
 - **TODO Anhänge aufräumen:** Ein Job löscht Uploads ohne `message_id`, die älter als 24 h sind (DB-Zeile und Datei unter `UPLOAD_DIR`), und stößt Transkripte erneut an, die nach einem Neustart auf `null` hängen geblieben sind.
 - **Später:** weitere Settings-Bereiche, Markdown, Entwürfe, Tipp-Indikator, Präsenz, TOTP-Replay-Schutz.

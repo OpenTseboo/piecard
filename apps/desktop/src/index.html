@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PieCard – Mit Server verbinden</title>
+<style>
+  :root { color-scheme: dark; --bg: #15181D; --side: #0B0D10; --line: #1E232A; --card: #111418; --card-line: #262B33; --field: #0F1215; --field-line: #343A44;
+    --text: #E6E8EB; --muted: #9BA3AE; --faint: #8A929D; --label: #C9CED6; --chip: #1C2026; --ok: #3DD68C; --ok-text: #A7D9BF; --bad: #F08A8A; --guest: #3A2A18; --guest-text: #F5B97A; --ring: #5F6774; }
+  @media (prefers-color-scheme: light) { :root { color-scheme: light; --bg: #FFFFFF; --side: #F7F8FA; --line: #E3E6EB; --card: #FFFFFF; --card-line: #D9DDE3; --field: #FFFFFF; --field-line: #D3D8DF;
+    --text: #111418; --muted: #5F6774; --faint: #6B7380; --label: #3D4450; --chip: #EEF0F3; --ok-text: #1C6B45; --bad: #A71313; --guest: #FDEBD8; --guest-text: #9A4D0B; --ring: transparent; } }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; min-height: 100vh; display: flex; background: var(--bg); color: var(--text); font: 14px/1.45 Inter, system-ui, sans-serif; }
+  button, input { font: inherit; }
+  button { cursor: pointer; }
+  aside { width: 380px; flex-shrink: 0; padding: 40px; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 20px; }
+  main { flex: 1; min-width: 0; padding: 40px 48px; display: flex; flex-direction: column; gap: 18px; max-width: 640px; }
+  .brand { display: flex; align-items: center; gap: 12px; font-size: 24px; font-weight: 700; }
+  .claim { font-size: 22px; font-weight: 700; line-height: 1.3; margin-top: 24px; }
+  .muted { color: var(--muted); }
+  .label { font-size: 12px; font-weight: 600; color: var(--faint); text-transform: uppercase; }
+  .recent { display: flex; flex-direction: column; gap: 8px; }
+  .ws { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--card-line); background: var(--card); color: var(--text); text-align: left; width: 100%; }
+  .ws:hover { border-color: var(--field-line); }
+  .ws .av { width: 32px; height: 32px; border-radius: 9px; background: var(--chip); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; flex-shrink: 0; }
+  .ws b { display: block; } .ws small { display: block; font-size: 12px; color: var(--muted); }
+  .ws .x { margin-left: auto; background: none; border: 0; color: var(--faint); padding: 4px 6px; border-radius: 6px; }
+  h1 { margin: 0; font-size: 22px; font-weight: 700; }
+  label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 13px; color: var(--label); }
+  .field { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--field-line); background: var(--field); }
+  .field.ok { border: 2px solid var(--ok); } .field.bad { border: 2px solid var(--bad); }
+  .field span { color: var(--faint); font-weight: 400; }
+  .field input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; color: var(--text); font-size: 15px; }
+  .status { font-weight: 400; min-height: 20px; font-size: 13px; }
+  .status.ok { color: var(--ok-text); } .status.bad { color: var(--bad); }
+  .primary { height: 46px; border-radius: 12px; border: 0; background: #A71313; color: #fff; font-weight: 700; font-size: 15px; }
+  .primary:disabled { opacity: .5; cursor: default; }
+  .hr { height: 1px; background: var(--card-line); }
+  .guest { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 12px; background: var(--chip); border: 1px solid var(--card-line); }
+  .guest button { height: 36px; padding: 0 14px; border-radius: 10px; border: 0; background: var(--guest); color: var(--guest-text); font-weight: 600; flex-shrink: 0; }
+  :focus-visible { outline: 2px solid #3B82F6; outline-offset: 2px; }
+  @media (max-width: 900px) { aside { display: none; } }
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand">
+    <svg width="40" height="40" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#A71313"/><path d="M12 12L6.5 2.47A11 11 0 0 1 17.5 2.47Z" fill="#111111"/><circle cx="12" cy="12" r="11" fill="none" stroke="var(--ring)" stroke-width="0.75"/></svg>
+    PieCard
+  </div>
+  <div class="claim" data-t="claim"></div>
+  <div class="muted" data-t="intro"></div>
+  <div class="recent" id="recentBox" hidden>
+    <div class="label" data-t="recent"></div>
+    <div class="recent" id="recent"></div>
+  </div>
+</aside>
+<main>
+  <h1 id="title" data-t="title"></h1>
+  <form id="connect" style="display:flex;flex-direction:column;gap:18px">
+    <label><span data-t="domain"></span>
+      <div class="field" id="field"><span>https://</span><input id="domain" autocomplete="url" spellcheck="false" autocapitalize="off" placeholder="chat.example.org" required></div>
+    </label>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+    <button class="primary" id="go" disabled data-t="go"></button>
+  </form>
+  <p class="muted" style="margin:0;font-size:13px" data-t="noAccount"></p>
+  <div class="hr"></div>
+  <form class="guest" id="guestForm">
+    <div style="flex:1" id="guestText"><b data-t="guestQ"></b> <span data-t="guestA"></span></div>
+    <input id="link" hidden class="field" style="flex:1;height:36px;color:var(--text)" placeholder="https://chat.example.org/j/…" spellcheck="false" aria-label="Link">
+    <button id="paste" type="submit" data-t="paste"></button>
+  </form>
+</main>
+<script>
+  const de = navigator.language.toLowerCase().startsWith('de');
+  const T = de ? {
+    claim: 'Euer Chat, euer Server.', intro: 'PieCard läuft auf dem Server deiner Organisation. Verbinde dich mit eurer Tenant-Domain – Konten legt euer Admin an.',
+    recent: 'Zuletzt verbunden', title: 'Mit Server verbinden', domain: 'Tenant-Domain', go: 'Weiter zur Anmeldung', searching: 'Suche Server …',
+    found: 'Server gefunden: {name} · PieCard {version}', notFound: 'Unter dieser Adresse läuft kein PieCard-Server.',
+    noAccount: 'Noch kein Konto? Konten werden von deinem Workspace-Admin angelegt.', guestQ: 'Du hast einen Einladungslink?', guestA: 'Als Gast beitreten, ohne Konto.',
+    paste: 'Link einfügen', open: 'Beitreten', badLink: 'Das ist kein PieCard-Einladungslink.', invite: 'Einladung von {name}', remove: 'Entfernen',
+  } : {
+    claim: 'Your chat, your server.', intro: 'PieCard runs on your organization’s server. Connect with your tenant domain – your admin creates accounts.',
+    recent: 'Recently connected', title: 'Connect to server', domain: 'Tenant domain', go: 'Continue to sign in', searching: 'Looking for server …',
+    found: 'Server found: {name} · PieCard {version}', notFound: 'No PieCard server at this address.',
+    noAccount: 'No account yet? Your workspace admin creates accounts.', guestQ: 'Got an invite link?', guestA: 'Join as a guest, no account needed.',
+    paste: 'Paste link', open: 'Join', badLink: 'That is not a PieCard invite link.', invite: 'Invitation from {name}', remove: 'Remove',
+  };
+  const t = (k, v = {}) => T[k].replace(/\{(\w+)\}/g, (_, x) => v[x] ?? '');
+  document.documentElement.lang = de ? 'de' : 'en';
+  document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = t(el.dataset.t); });
+  const $ = (id) => document.getElementById(id);
+
+  // Known servers, most recent first: [{ domain, name }]
+  const load = () => { try { return JSON.parse(localStorage.getItem('tenants')) || []; } catch { return []; } };
+  const save = (list) => localStorage.setItem('tenants', JSON.stringify(list.slice(0, 10)));
+  const remember = (domain, name) => save([{ domain, name }, ...load().filter((x) => x.domain !== domain)]);
+  const open = (domain, path = '/') => { location.href = `https://${domain}${path}`; };
+
+  // "chat.example.org", "https://chat.example.org/x" -> "chat.example.org"
+  const clean = (s) => s.trim().toLowerCase().replace(/^https?:\/\//, '').split(/[/?#]/)[0];
+  async function discover(domain) {
+    if (!/^[a-z0-9.-]+(:\d+)?$/.test(domain) || !domain.includes('.')) return null;
+    try {
+      const r = await fetch(`https://${domain}/.well-known/piecard.json`, { signal: AbortSignal.timeout(6000) });
+      const j = r.ok ? await r.json() : null;
+      return typeof j?.name === 'string' ? j : null;
+    } catch { return null; }
+  }
+
+  function renderRecent() {
+    const list = load(), box = $('recent');
+    $('recentBox').hidden = !list.length;
+    box.replaceChildren(...list.map(({ domain, name }) => {
+      const b = document.createElement('div');
+      b.className = 'ws'; b.role = 'button'; b.tabIndex = 0;
+      const av = document.createElement('span'); av.className = 'av';
+      av.textContent = name.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+      const txt = document.createElement('span'); txt.style.minWidth = 0;
+      const n = document.createElement('b'); n.textContent = name;
+      const d = document.createElement('small'); d.textContent = domain;
+      txt.append(n, d);
+      const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.ariaLabel = `${t('remove')}: ${name}`;
+      x.onclick = (e) => { e.stopPropagation(); save(load().filter((y) => y.domain !== domain)); renderRecent(); };
+      b.append(av, txt, x);
+      const go = () => { remember(domain, name); open(domain); };
+      b.onclick = go; b.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+      return b;
+    }));
+  }
+
+  let found = null, seq = 0, timer;
+  function setStatus(kind, text) {
+    $('field').className = `field ${kind}`; $('status').className = `status ${kind}`; $('status').textContent = text;
+  }
+  $('domain').addEventListener('input', () => {
+    clearTimeout(timer); found = null; $('go').disabled = true;
+    const domain = clean($('domain').value);
+    if (!domain) return setStatus('', '');
+    setStatus('', t('searching'));
+    timer = setTimeout(async () => {
+      const mine = ++seq, info = await discover(domain);
+      if (mine !== seq) return;
+      found = info && { domain, name: info.name };
+      $('go').disabled = !found;
+      info ? setStatus('ok', t('found', info)) : setStatus('bad', t('notFound'));
+    }, 400);
+  });
+  $('connect').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (found) { remember(found.domain, found.name); open(found.domain, '/login'); }
+  });
+
+  // Guest links: https://<tenant>/j/<slug-token>, pasted here or arriving as piecard://join (see main.rs).
+  async function join(domain, token) {
+    const info = await discover(domain);
+    if (!info || !/^[a-z0-9_-]+$/i.test(token)) return setStatus('bad', t('badLink'));
+    open(domain, `/j/${token}`);
+  }
+  let invited = null; // set by a deep link
+  $('guestForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (invited) return open(invited.domain, `/j/${invited.token}`);
+    const input = $('link');
+    if (input.hidden) { input.hidden = false; $('guestText').hidden = true; $('paste').textContent = t('open'); return input.focus(); }
+    const m = input.value.trim().match(/^https:\/\/([^/]+)\/j\/([^/?#]+)/i);
+    m ? join(m[1].toLowerCase(), m[2]) : setStatus('bad', t('badLink'));
+  });
+
+  // A deep link while this page is open only changes the hash: start over.
+  addEventListener('hashchange', () => location.reload());
+  renderRecent();
+  const hash = new URLSearchParams(location.hash.slice(1));
+  if (hash.has('join')) {
+    // Deep link: confirm the server before opening it, so a link cannot send the app anywhere unchecked.
+    const [domain, token] = hash.get('join').split('/');
+    (async () => {
+      const info = await discover(domain);
+      if (!info || !/^[a-z0-9_-]+$/i.test(token ?? '')) return setStatus('bad', t('badLink'));
+      $('title').textContent = t('invite', info);
+      $('guestText').textContent = `${domain}`;
+      $('paste').textContent = t('open');
+      invited = { domain, token };
+      $('paste').focus();
+    })();
+  } else if (!hash.has('list') && load()[0]) {
+    open(load()[0].domain); // normal start: straight back into the last workspace
+  } else {
+    $('domain').focus();
+  }
+</script>
+</body>
+</html>

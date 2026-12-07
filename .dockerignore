@@ -6,3 +6,6 @@
 .env
 *.zip
 **/data
+**/target
+apps/desktop
+apps/mobile

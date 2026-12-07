@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-overlay"
+description = "Show, update and close the transparent drawing overlay over the shared screen."
+commands.allow = ["overlay", "overlay_strokes"]

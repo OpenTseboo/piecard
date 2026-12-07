@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { RoomEvent, type Participant, type Room } from 'livekit-client';
 import { sendMessage } from '@/app/(app)/actions';
+import { desktop } from '@/lib/desktop';
 import { apply, COLORS, contentBox, decode, encode, hits, render, type Color, type Ev, type Pt, type Stroke, type Tool } from '@/lib/annotations';
 import { useT } from '../I18n';
 import { Icon } from '../ui';
@@ -36,6 +37,10 @@ export function Annotations({ room, shareKey, video, drawing, canClear, sharerId
   const allowed = (p: Participant) => p.attributes.admin === '1' || p.identity === sharerId;
 
   useEffect(() => setStrokes([]), [shareKey]); // a new share starts blank
+
+  // Desktop app: the sharer also sees the strokes on the real screen (overlay window, apps/desktop).
+  useEffect(() => { if (me.identity === sharerId) desktop('overlay', { strokes }); }, [strokes, sharerId, me.identity]);
+  useEffect(() => () => { desktop('overlay', { strokes: null }); }, []);
 
   // Remote events, cursors, and the snapshot for late joiners (sent by the sharer).
   useEffect(() => {

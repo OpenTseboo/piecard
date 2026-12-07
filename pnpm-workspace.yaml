@@ -1,5 +1,8 @@
 packages:
   - apps/*
+  # native apps have their own toolchains (npm + cargo / expo)
+  - '!apps/desktop'
+  - '!apps/mobile'
 allowBuilds:
   esbuild: true
 minimumReleaseAgeExclude:

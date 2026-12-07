@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/I18n';
 import { Avatar, Icon, initials, Logo } from '@/components/ui';
+import { inDesktop } from '@/lib/desktop';
 import { cancelKnock, guestStatus, joinAsGuest } from '../actions';
 
 type Props = {
@@ -61,12 +62,17 @@ export function GuestJoin(p: Props) {
     if ('error' in r) return setError(r.error);
     if (r.waiting) setState('waiting'); else go(r.to);
   };
+  // "Open in PieCard" for desktop browsers; set after mount (needs location and the pointer type).
+  const [appLink, setAppLink] = useState<string | null>(null);
+  useEffect(() => {
+    if (!inDesktop() && matchMedia('(pointer: fine)').matches) setAppLink(`piecard://join/${location.pathname.split('/')[2]}?domain=${location.host}`);
+  }, []);
   const names = p.present.map((x) => x.name.split(' ')[0]);
   const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} & ${names.at(-1)}` : names[0];
 
   return (
     <div className="guest-page">
-      <header className="guest-head"><Logo size={26} /><b>PieCard</b><span className="grow" /><span className="muted" style={{ fontSize: 13 }}>{t('join.header')}</span></header>
+      <header className="guest-head"><Logo size={26} /><b>PieCard</b><span className="grow" /><span className="muted" style={{ fontSize: 13 }}>{t('join.header')}</span>{appLink && <a href={appLink} style={{ fontSize: 13, marginLeft: 12 }}>{t('join.openApp')}</a>}</header>
       <main className="guest-main">
         <div className="guest-preview">
           <div className="guest-video">

@@ -1,0 +1,52 @@
+# Builds the desktop app for Windows, macOS and Linux and publishes a signed release with latest.json,
+# which the installed apps poll for updates (see plugins.updater in apps/desktop/src-tauri/tauri.conf.json).
+# Release: bump the version in tauri.conf.json, Cargo.toml and package.json, then push a tag desktop-v<version>.
+#
+# Secrets: TAURI_SIGNING_PRIVATE_KEY (+ _PASSWORD, may be empty) = the updater key; RELEASES_TOKEN = a token
+# that may create releases in the public repo below (this repo is private, so its release files are not downloadable).
+name: desktop
+
+on:
+  push:
+    tags: ["desktop-v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            args: ""
+          - os: macos-latest
+            args: "--target universal-apple-darwin"
+          - os: ubuntu-22.04
+            args: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - if: matrix.os == 'ubuntu-22.04'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - run: npm ci
+        working-directory: apps/desktop
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: apps/desktop
+          owner: OpenTseboo
+          repo: piecard-releases
+          commitish: main
+          tagName: desktop-v__VERSION__
+          releaseName: PieCard Desktop __VERSION__
+          releaseDraft: false
+          args: ${{ matrix.args }}
