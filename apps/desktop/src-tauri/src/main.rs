@@ -97,22 +97,62 @@ fn overlay_strokes(state: tauri::State<Strokes>, since: u64) -> Option<(u64, ser
     (s.0 != since).then(|| s.clone())
 }
 
+/// Releases live in the private repo, so updates need a GitHub token with read access to it:
+/// env PIECARD_UPDATE_TOKEN or the file `update-token` in the app's config dir
+/// (Linux ~/.config/app.piecard.desktop, macOS ~/Library/Application Support/app.piecard.desktop, Windows %APPDATA%\app.piecard.desktop).
+/// No token, no update check.
+const REPO: &str = "OpenTseboo/piecard";
+
+fn update_token(app: &AppHandle) -> Option<String> {
+    let t = std::env::var("PIECARD_UPDATE_TOKEN").ok()
+        .or_else(|| std::fs::read_to_string(app.path().app_config_dir().ok()?.join("update-token")).ok())?;
+    let t = t.trim().to_string();
+    (!t.is_empty()).then_some(t)
+}
+
+#[derive(serde::Deserialize)]
+struct Release { tag_name: String, draft: bool, assets: Vec<Asset> }
+#[derive(serde::Deserialize)]
+struct Asset { name: String, url: String }
+
 /// Installs a newer signed release and restarts. Runs at start (and from the menu), so it never cuts into a call.
 /// ponytail: no periodic check; an app left open for weeks updates on its next start.
 async fn update(app: AppHandle) {
-    let res = async {
-        if let Some(u) = app.updater()?.check().await? {
-            u.download_and_install(|_, _| {}, || {}).await?;
-            app.restart();
-        }
-        Ok::<_, tauri_plugin_updater::Error>(())
-    };
-    if let Err(e) = res.await {
-        eprintln!("update check failed: {e}");
+    if let Err(e) = try_update(&app).await {
+        eprintln!("update failed: {e}");
     }
 }
 
+async fn try_update(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(token) = update_token(app) else { return Ok(()) };
+    let auth = format!("Bearer {token}");
+    // Newest desktop release; the API asset URLs (not the github.com ones in latest.json) accept the token.
+    let releases: Vec<Release> = reqwest::Client::new()
+        .get(format!("https://api.github.com/repos/{REPO}/releases?per_page=30"))
+        .header("authorization", &auth)
+        .header("user-agent", "piecard-desktop")
+        .header("accept", "application/vnd.github+json")
+        .send().await?.error_for_status()?.json().await?;
+    let Some(rel) = releases.into_iter().find(|r| !r.draft && r.tag_name.starts_with("desktop-v")) else { return Ok(()) };
+    let asset = |name: &str| rel.assets.iter().find(|a| a.name == name).map(|a| a.url.clone());
+    let Some(manifest) = asset("latest.json") else { return Ok(()) };
+    let updater = app.updater_builder()
+        .endpoints(vec![manifest.parse()?])?
+        .header("authorization", &auth)?
+        .header("accept", "application/octet-stream")? // asset contents, for latest.json and the bundle
+        .build()?;
+    if let Some(mut u) = updater.check().await? {
+        let file = u.download_url.path_segments().and_then(|mut s| s.next_back()).unwrap_or_default().to_string();
+        u.download_url = asset(&file).ok_or_else(|| format!("asset {file} missing"))?.parse()?;
+        u.download_and_install(|_, _| {}, || {}).await?; // checks the signature against plugins.updater.pubkey
+        app.restart();
+    }
+    Ok(())
+}
+
 fn main() {
+    #[allow(deprecated)] // same provider the updater plugin installs
+    let _ = rustls::crypto::ring::default_provider().install_default();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, _| open_links(app, argv)))
         .plugin(tauri_plugin_deep_link::init())

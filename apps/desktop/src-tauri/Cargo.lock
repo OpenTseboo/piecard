@@ -2563,6 +2563,9 @@ dependencies = [
 name = "piecard-desktop"
 version = "1.0.0"
 dependencies = [
+ "reqwest",
+ "rustls",
+ "serde",
  "serde_json",
  "tauri",
  "tauri-build",

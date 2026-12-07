@@ -2,8 +2,8 @@
 # which the installed apps poll for updates (see plugins.updater in apps/desktop/src-tauri/tauri.conf.json).
 # Release: bump the version in tauri.conf.json, Cargo.toml and package.json, then push a tag desktop-v<version>.
 #
-# Secrets: TAURI_SIGNING_PRIVATE_KEY (+ _PASSWORD, may be empty) = the updater key; RELEASES_TOKEN = a token
-# that may create releases in the public repo below (this repo is private, so its release files are not downloadable).
+# Releases stay in this private repo; the apps download them with a read token (see update_token in main.rs).
+# Secrets: TAURI_SIGNING_PRIVATE_KEY (+ _PASSWORD, may be empty) = the updater key.
 name: desktop
 
 on:
@@ -24,6 +24,8 @@ jobs:
           - os: ubuntu-22.04
             args: ""
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -38,14 +40,11 @@ jobs:
         working-directory: apps/desktop
       - uses: tauri-apps/tauri-action@v0
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: apps/desktop
-          owner: OpenTseboo
-          repo: piecard-releases
-          commitish: main
           tagName: desktop-v__VERSION__
           releaseName: PieCard Desktop __VERSION__
           releaseDraft: false
