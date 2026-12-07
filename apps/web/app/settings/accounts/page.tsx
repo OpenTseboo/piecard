@@ -17,7 +17,7 @@ function ago(d: Date | null, locale: string) {
   for (const [unit, sec] of [['year', 31_536_000], ['month', 2_592_000], ['day', 86_400], ['hour', 3600], ['minute', 60]] as const) {
     if (Math.abs(s) >= sec) return rtf.format(Math.round(s / sec), unit);
   }
-  return rtf.format(0, 'minute');
+  return rtf.format(0, 'second'); // "jetzt" / "now"
 }
 
 export default async function Accounts({ searchParams }: { searchParams: Promise<Sp> }) {
@@ -32,7 +32,9 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
   const filter = sp.filter ?? 'all';
   const rows = all
     .filter((u) => filter === 'all' || (filter === 'admins' ? u.role === 'admin' : u.status === 'disabled'))
-    .filter((u) => !q || u.name.toLowerCase().includes(q) || u.email.includes(q));
+    .filter((u) => !q || u.name.toLowerCase().includes(q) || u.email.includes(q))
+    // Like the design: you first, then admins, deactivated last; by name within (query order).
+    .sort((a, b) => +(b.id === me.id) - +(a.id === me.id) || +(a.status === 'disabled') - +(b.status === 'disabled') || +(b.role === 'admin') - +(a.role === 'admin'));
   const href = (p: Partial<Sp>) => `/settings/accounts?${new URLSearchParams(Object.entries({ q: sp.q, filter, ...p }).filter(([, v]) => v) as [string, string][])}`;
   const tab = (key: string, label: string) => <Link href={href({ filter: key })} aria-current={filter === key ? 'page' : undefined}>{label}</Link>;
   const msg = sp.msg === 'created' ? t('accounts.created', { email: sp.email ?? '' })

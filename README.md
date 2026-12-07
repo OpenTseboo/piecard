@@ -34,9 +34,23 @@ E2E nutzt den Tenant `127.0.0.1` (wird bei jedem Lauf neu angelegt); der Dev-Ten
 - `apps/realtime`: WebSocket-Server. Prüft ein HMAC-Token (60 s, von web ausgestellt) und verteilt Events aus dem Redis-Kanal `piecard:events` an die Sockets der Empfänger. Kein DB-Zugriff.
 - Nach jedem (Re-)Connect holt der Client verpasste Nachrichten nach. Doppelte Sends verhindert ein Unique-Constraint auf `(author_id, client_id)`.
 
-## Deployment
+## Installation (Self-Hosting)
 
-`output: 'standalone'`. Traefik routet `/rt` auf der Tenant-Domain zum Realtime-Service; dafür `NEXT_PUBLIC_REALTIME_URL=/rt` setzen (der Server ignoriert den Pfad, kein Strip-Prefix nötig). Traefik setzt `X-Forwarded-Host`/`-Proto`, daraus leitet web Tenant und Origin ab. Dockerfiles und Staging folgen.
+Ein Befehl installiert und aktualisiert, ohne Quellcode, Node oder Build auf dem Server:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/OpenTseboo/piecard/master/install.sh | APP_BASE_URL=https://chat.example.com ADMIN_EMAIL=you@example.com sh
+```
+
+- Legt `./piecard/` mit `docker-compose.yml` (aus `docker-compose.selfhost.yml`) und einer `.env` mit Zufallspasswörtern an. Eine vorhandene `.env` bleibt unverändert.
+- Startet `ghcr.io/opentseboo/piecard` zweimal (web und realtime), dazu Postgres, Redis und Watchtower (Updates stündlich, nur für die App-Container).
+- web migriert bei jedem Start (`scripts/migrate.ts`, idempotent) und legt dabei die App-Rolle an.
+- Beim ersten Lauf legt das Skript den ersten Tenant für die Domain aus `APP_BASE_URL` an und gibt den Einladungslink des Admins aus.
+- Weitere Tenants: `docker compose exec web node scripts/piecard.ts tenant create --domain <domain> --admin <mail>`.
+
+Ports: web `APP_PORT` (3000), realtime `RT_PORT` (3001). Hinter einem HTTPS-Proxy routet man `/rt` auf jeder Tenant-Domain zum Realtime-Port (`REALTIME_URL=/rt`, Pfad wird ignoriert, kein Strip-Prefix nötig). Ohne Proxy verbindet sich der Browser direkt mit `ws://<host>:3001`. Der Proxy muss `X-Forwarded-Host`/`-Proto` setzen (Traefik und Caddy tun das), daraus leitet web Tenant und Origin ab.
+
+Das Image baut `.github/workflows/image.yml` bei jedem Push auf `master`.
 
 ## Abweichungen von der Spec
 
@@ -45,4 +59,4 @@ E2E nutzt den Tenant `127.0.0.1` (wird bei jedem Lauf neu angelegt); der Dev-Ten
 - **Realtime nur als Redis-Fan-out ohne DB.** Rechte prüft web vor dem Publish; der Realtime-Service muss keine Daten kennen.
 - **2FA-Einrichtung ohne QR-Code.** Secret als Text plus `otpauth://`-Link, keine zusätzliche Dependency.
 - **Gäste** zählen bis M4 als 0; Gästeräume lassen sich anlegen, Gast-Konten gibt es noch nicht.
-- **Später:** weitere Settings-Bereiche, Markdown, Entwürfe, Tipp-Indikator, Präsenz, Suche, TOTP-Replay-Schutz, Dockerfiles/Staging.
+- **Später:** weitere Settings-Bereiche, Markdown, Entwürfe, Tipp-Indikator, Präsenz, Suche, TOTP-Replay-Schutz.

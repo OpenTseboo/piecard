@@ -12,7 +12,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const [items, t] = [await getMyConversations(), await getT()];
   return (
     <div className="app">
-      <RealtimeConnection url={process.env.NEXT_PUBLIC_REALTIME_URL ?? '/rt'} />
+      <RealtimeConnection url={process.env.REALTIME_URL ?? '/rt'} />
       {/* ponytail: one workspace per tenant domain in the web app; the multi-tenant rail comes with the desktop app (M5). */}
       <nav className="rail" aria-label={t('rail.workspaces')}>
         <span style={{ display: 'flex', paddingBottom: 6 }}><Logo /></span>

@@ -30,7 +30,10 @@ try {
   });
   const proto = /^(localhost|127\.)/.test(domain) ? 'http' : 'https';
   const port = /^(localhost|127\.)/.test(domain) ? ':3000' : '';
-  console.log(`Tenant "${name}" created for ${domain}.\nAdmin invitation (valid 7 days):\n${proto}://${domain}${port}/auth/invite/${token}`);
+  // APP_BASE_URL (installer) wins when it names this domain, e.g. http://host:8080
+  const env = process.env.APP_BASE_URL?.replace(/\/$/, '');
+  const base = env && new URL(env).hostname === domain ? env : `${proto}://${domain}${port}`;
+  console.log(`Tenant "${name}" created for ${domain}.\nAdmin invitation (valid 7 days):\n${base}/auth/invite/${token}`);
 } catch (e) {
   console.error((e as { code?: string }).code === '23505' ? `Domain ${domain} is already in use.` : e);
   process.exitCode = 1;

@@ -1,0 +1,84 @@
+# Self-hosting stack: ready-made image from ghcr.io, Postgres and Redis next to it, Watchtower keeps the app current.
+# No source code, no Node, no build on the server.
+#
+#   curl -fsSL https://raw.githubusercontent.com/OpenTseboo/piecard/master/install.sh | sh
+#
+# The same command updates: it pulls compose file and image again and leaves .env alone.
+x-app: &app
+  image: ghcr.io/opentseboo/piecard:latest
+  pull_policy: always
+  restart: unless-stopped
+  # Watchtower only touches containers with this label: not Postgres, where a major version jump breaks the data directory.
+  labels:
+    com.centurylinklabs.watchtower.enable: "true"
+  environment: &env
+    REDIS_URL: redis://redis:6379
+    REALTIME_SECRET: ${REALTIME_SECRET}
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: piecard
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: piecard
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U piecard -d piecard"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+  web:
+    <<: *app
+    # Migrations run on every start (idempotent), so a new image brings its schema along, even when Watchtower swaps it at night.
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+    environment:
+      <<: *env
+      DATABASE_OWNER_URL: postgres://piecard:${DB_PASSWORD}@db:5432/piecard
+      DATABASE_URL: postgres://piecard_app:${APP_DB_PASSWORD}@db:5432/piecard
+      REALTIME_URL: ${REALTIME_URL:-/rt}
+      APP_BASE_URL: ${APP_BASE_URL:-}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-PieCard <noreply@localhost>}
+    ports: ["${APP_PORT:-3000}:3000"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  realtime:
+    <<: *app
+    command: ["node", "/app/apps/realtime/server.ts"]
+    depends_on:
+      redis: { condition: service_started }
+    environment:
+      <<: *env
+      REALTIME_PORT: "3001"
+    ports: ["${RT_PORT:-3001}:3001"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3001 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # Checks hourly for a new image and replaces the labeled containers. Delete it to update by hand (the installer still works).
+  watchtower:
+    image: containrrr/watchtower
+    restart: unless-stopped
+    command: --interval 3600 --label-enable --cleanup
+    # containrrr/watchtower speaks API 1.25 by default; current Docker engines refuse anything below 1.40.
+    environment: { DOCKER_API_VERSION: "1.44" }
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+
+volumes:
+  pgdata:

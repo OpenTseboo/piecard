@@ -9,7 +9,7 @@
     "test": "node --test lib/*.test.ts",
     "e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "node --env-file-if-exists=../../.env scripts/migrate.ts",
     "piecard": "node --env-file-if-exists=../../.env scripts/piecard.ts"
   },
   "dependencies": {
