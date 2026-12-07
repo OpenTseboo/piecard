@@ -1,38 +1,30 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { pickTone, shouldRing } from '@/lib/sounds';
 import { declineCall } from '@/app/(app)/calls';
 import type { RtEvent } from '@/lib/redis';
 import { useT } from '../I18n';
 import { useRealtime } from '../Realtime';
+import { notify, toneName, useSounds } from '../Sounds';
+import { audioReady, playTone } from '../tones';
 import { Avatar, Icon } from '../ui';
 
 type Ring = Extract<RtEvent, { type: 'ring' }>;
 const RING_MS = 45_000; // same as lib/calls.ts (server-only module)
 
-// ponytail: synthesized two-tone ring (WebAudio) instead of ringtone files; custom ringtones come with the ringtone table.
-function useRingtone(on: boolean) {
-  useEffect(() => {
-    if (!on) return;
-    const ctx = new AudioContext();
-    const beep = () => {
-      for (const [f, at] of [[880, 0], [660, 0.25], [880, 0.5], [660, 0.75]] as const) {
-        const o = ctx.createOscillator(), g = ctx.createGain();
-        o.frequency.value = f;
-        g.gain.setValueAtTime(0.12, ctx.currentTime + at);
-        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + at + 0.22);
-        o.connect(g).connect(ctx.destination);
-        o.start(ctx.currentTime + at);
-        o.stop(ctx.currentTime + at + 0.24);
-      }
-    };
-    beep();
-    const t = setInterval(beep, 3000);
-    return () => { clearInterval(t); ctx.close(); };
-  }, [on]);
+// When each person last rang this device (for "twice within 3 min rings through" during do not disturb).
+function lastRing(from: string): number | undefined {
+  let m: Record<string, number> = {};
+  try { m = JSON.parse(localStorage.getItem('pc.rings') ?? '{}'); } catch {}
+  const prev = m[from];
+  m[from] = Date.now();
+  localStorage.setItem('pc.rings', JSON.stringify(m));
+  return prev;
 }
 
-// Shown on every device of a ringed member until someone answers, declines or 45 s pass.
+// Shown on every device of a ringed member until someone answers, declines or 45 s pass. Silent and hidden during
+// "do not disturb" unless a rule rings through. Tone: person rule, then room rule, then my default.
 export function IncomingCall() {
   const t = useT();
   const router = useRouter();
@@ -40,9 +32,13 @@ export function IncomingCall() {
   const [muted, setMuted] = useState(false);
   const [own, setOwn] = useState<string | null>(null);
   const accept = useRef<HTMLButtonElement>(null);
+  const { sounds, tones } = useSounds();
 
   useRealtime((e) => {
-    if (e.type === 'ring') { setRing(e); setMuted(false); setOwn(null); }
+    if (e.type === 'ring') {
+      if (!shouldRing(sounds, e.from.id, e.call.conversationId, new Date(), lastRing(e.from.id))) return;
+      setRing(e); setMuted(false); setOwn(null);
+    }
     if (ring && ((e.type === 'ringStop' && e.callId === ring.call.id) || (e.type === 'call' && e.conversationId === ring.call.conversationId && !e.call))) setRing(null);
   });
   useEffect(() => {
@@ -52,7 +48,13 @@ export function IncomingCall() {
     const timer = setTimeout(() => setRing(null), Math.max(0, left));
     return () => clearTimeout(timer);
   }, [ring]);
-  useRingtone(!!ring && !muted);
+  const tone = ring && pickTone(sounds, ring.from.id, ring.call.conversationId);
+  useEffect(() => {
+    if (!ring || !tone || muted) return;
+    const stop = audioReady() ? playTone(tone.tone, sounds.volume) : () => {};
+    const close = document.hidden || !audioReady() ? notify(t('notify.call', { name: ring.from.name }), ring.title, `call-${ring.call.id}`) : () => {};
+    return () => { stop(); close(); };
+  }, [ring, muted, tone?.tone]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!ring) return null;
   const already = ring.call.participants.filter((p) => p.id !== ring.from.id).map((p) => p.name);
@@ -69,7 +71,7 @@ export function IncomingCall() {
         {already.length > 0 && <div className="muted" style={{ fontSize: 13 }}>{t('incoming.already', { names: already.join(', ') })}</div>}
       </div>
       <div className="ringtone-pill">
-        <Icon name="bell" size={14} /><span>{t('incoming.ringtone')}</span>
+        <Icon name="bell" size={14} /><span>{t('incoming.ringtone', { name: toneName(t, tones, tone!.tone), source: t(tone!.source === 'person' ? 'incoming.srcPerson' : tone!.source === 'room' ? 'incoming.srcRoom' : 'incoming.srcDefault') })}</span>
         <button type="button" className="icon-btn" aria-label={t(muted ? 'incoming.unmute' : 'incoming.mute')} aria-pressed={muted} onClick={() => setMuted(!muted)}>
           <Icon name={muted ? 'bellOff' : 'bell'} size={14} />
         </button>

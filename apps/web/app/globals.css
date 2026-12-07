@@ -385,3 +385,17 @@ video.mirror { transform: scaleX(-1); }
 .guest-panel h1 { margin: 6px 0 0; font-size: 32px; line-height: 1.2; }
 .guest-from { font-size: 13px; font-weight: 600; color: var(--guest-fg); }
 .btn.big { height: 52px; font-size: 16px; }
+
+/* M5: status dot on the avatar (moon during "do not disturb"), sounds settings */
+.status-dot { position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%; background: var(--live); border: 2px solid var(--bg); }
+.status-dot.moon { width: 18px; height: 18px; right: -4px; bottom: -4px; display: flex; align-items: center; justify-content: center; background: var(--raised-2); color: #F5B97A; font-size: 13px; line-height: 1; }
+.tone-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.tone-card { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; border-radius: 12px; background: var(--raised); border: 1px solid var(--border); cursor: pointer; }
+.tone-card.on { border: 2px solid var(--accent-border); background: var(--selection); }
+.tone-card input { position: absolute; opacity: 0; pointer-events: none; }
+.tone-card:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.play-btn { width: 34px; height: 34px; flex-shrink: 0; border-radius: 50%; border: 0; display: flex; align-items: center; justify-content: center; background: var(--raised-2); color: var(--text); }
+.play-btn[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.drop-zone { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px; border-radius: 12px; border: 1.5px dashed var(--border-strong); text-align: center; }
+.drop-zone.over { border-color: var(--accent); }
+table.rules td select { height: 34px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--input); color: var(--text); padding: 0 6px; }

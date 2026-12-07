@@ -1,6 +1,6 @@
 # PieCard
 
-Team-Chat, mandantenfähig: jeder Tenant hat eine eigene Domain, der Host-Header wählt den Workspace. Stand: Meilenstein M4. M1: Tenants, Auth, Kontoverwaltung, Unterhaltungen, Echtzeit-Nachrichten, Sidebar, Hell/Dunkel. M2: Antwort mit Zitat, Reaktionen, Threads, Anhänge, Sprachnachrichten mit Transkript, Gelesen-Status, Suche (⌘K), Bearbeiten/Löschen. M3: Audio-/Video-Calls über LiveKit mit E2EE, Klingeln mit Ablehnen per Nachricht, Bildschirmfreigabe, gemeinsames Malen auf dem geteilten Bildschirm, Chat im Call, Moderation. M4: Gast-Links (nur Call oder Call + Raum, Gültigkeit, Nutzungen, Passcode, per E-Mail), Beitritt im Browser ohne Konto, Warteraum mit Zulassen/Ablehnen, Gast-Konten für Räume, Gast-Richtlinie und Protokoll unter Einstellungen → Gäste.
+Team-Chat, mandantenfähig: jeder Tenant hat eine eigene Domain, der Host-Header wählt den Workspace. Stand: Meilenstein M5 (Web-Teil). M1: Tenants, Auth, Kontoverwaltung, Unterhaltungen, Echtzeit-Nachrichten, Sidebar, Hell/Dunkel. M2: Antwort mit Zitat, Reaktionen, Threads, Anhänge, Sprachnachrichten mit Transkript, Gelesen-Status, Suche (⌘K), Bearbeiten/Löschen. M3: Audio-/Video-Calls über LiveKit mit E2EE, Klingeln mit Ablehnen per Nachricht, Bildschirmfreigabe, gemeinsames Malen auf dem geteilten Bildschirm, Chat im Call, Moderation. M4: Gast-Links (nur Call oder Call + Raum, Gültigkeit, Nutzungen, Passcode, per E-Mail), Beitritt im Browser ohne Konto, Warteraum mit Zulassen/Ablehnen, Gast-Konten für Räume, Gast-Richtlinie und Protokoll unter Einstellungen → Gäste. M5 (Web): Klingeltöne (5 mitgeliefert, eigene hochladen), Ausnahmen pro Person und Raum (Ton, Nachrichten-Stufe, Durchklingeln), Nicht stören (manuell im Konto-Menü oder nach Zeitplan, Wiederholungsanrufe klingeln durch), Nachrichtenton und Desktop-Benachrichtigungen unter Einstellungen → Töne & Klingeltöne.
 
 ## Setup
 
@@ -24,7 +24,7 @@ pnpm test                      # Unit-Tests (node --test)
 pnpm --filter web e2e          # Playwright
 ```
 
-E2E nutzt den Tenant `127.0.0.1` (Calls: `127.0.0.3`, braucht den LiveKit-Container) (wird bei jedem Lauf neu angelegt); der Dev-Tenant `localhost` bleibt unberührt. Laufen keine Server, baut und startet Playwright die Produktions-Server. `E2E_URL` setzt eine andere Basis-URL, z. B. `E2E_URL=http://127.0.0.1:3100`.
+E2E nutzt den Tenant `127.0.0.1` (Calls `127.0.0.3`, Gäste `127.0.0.4`, Töne `127.0.0.5`; diese brauchen den LiveKit-Container) (wird bei jedem Lauf neu angelegt); der Dev-Tenant `localhost` bleibt unberührt. Laufen keine Server, baut und startet Playwright die Produktions-Server. `E2E_URL` setzt eine andere Basis-URL, z. B. `E2E_URL=http://127.0.0.1:3100`.
 
 ## Architektur
 
@@ -72,7 +72,13 @@ Das Image baut `.github/workflows/image.yml` bei jedem Push auf `master`.
 - **TODO Gäste aufräumen:** Gast-Daten 30 Tage nach Ende löschen und Nachrichten als „Ehemaliger Gast“ anzeigen; ein zurückkehrender Raum-Gast braucht bisher eine neue Adresse.
 - **Kein Hintergrund-Weichzeichner.** `@livekit/track-processors` lädt MediaPipe vom CDN; kommt mit eigenem Hosting der Modelle.
 - **Freigabe zeigt „Bildschirm“ statt Fenstertitel.** Browser geben den Titel nicht heraus.
-- **Klingelton synthetisch** (WebAudio), keine Audiodatei; Auswahl folgt mit den Einstellungen.
+- **Mitgelieferte Klingeltöne synthetisch** (WebAudio-Muster in `components/tones.ts`), keine Audiodateien. Die Mobile-Apps brauchen echte Dateien (iOS: Library/Sounds) und rendern sie dann aus diesen Mustern.
+- **Eigene Klingeltöne unverarbeitet:** kein Kürzen auf 30 s, kein −16 LUFS, kein AAC/Opus (kein ffmpeg im Image). Der Player spielt die ersten 30 s in Schleife; kein „Zuschneiden“ mit Wellenform.
+- **Ton-Einstellungen als jsonb** (`user.sounds`, Logik in `lib/sounds.ts`), keine eigene Ausnahmen-Tabelle. Geräte laden sie über das Realtime-Ereignis `sounds` neu.
+- **Nicht stören und Klingeltonwahl entscheidet der Client;** der Zeitplan gilt in der Zeit des Geräts. Andere sehen den Mond noch nicht (Präsenz fehlt). Wiederholungsanrufe zählt jedes Gerät selbst (`localStorage`).
+- **„Nur Erwähnungen“ = `@Vorname` oder `@Voller Name` im Text,** bis es echte Erwähnungen mit Auswahl im Composer gibt. Nachrichten-Stufe pro Unterhaltung wird über die Ausnahmen gesetzt (Raum-Zeile), nicht im Raum selbst.
+- **Nicht im Web:** Klingeln auf Lautsprecher/Headset wählen (`setSinkId` fehlt in Firefox/Safari), Vibration, Push mit 2-Min-Inaktivität. Das kommt mit den Apps.
+- **TODO M5 Apps:** React-Native-App (CallKit/ConnectionService, VoIP-Push, Töne in Library/Sounds) und Tauri-Desktop-App (Server-Verbindung, Workspace-Leiste, Overlay für Markierungen); dafür ffmpeg-Transcoding der eigenen Töne.
 - **Klingel-Timeout (45 s) per `after()` im Web-Prozess** statt Job-Queue; ein Neustart in dem Fenster lässt den verpassten Anruf aus.
 - **Markierungen sieht der Teilende nur in der PieCard-Vorschau,** nicht auf seinem echten Bildschirm (dafür bräuchte es die Desktop-App).
 - **Mobile und Desktop-Teile des Call-Screens** folgen mit den jeweiligen Apps.

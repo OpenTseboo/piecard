@@ -19,7 +19,8 @@ export type RtEvent =
   | { type: 'declined'; callId: string; name: string; text?: string }
   | { type: 'knock'; callId: string; guest: Knock } // a guest waits; moderators in the call see it
   | { type: 'knockDone'; callId: string; guestId: string } // admitted, declined, cancelled or timed out
-  | { type: 'callKey'; callId: string; key: string }; // E2EE key rotated after a guest left
+  | { type: 'callKey'; callId: string; key: string } // E2EE key rotated after a guest left
+  | { type: 'sounds' }; // my sound settings or ringtones changed: other devices reload them
 
 export type Knock = { id: string; name: string; company: string | null; link: string };
 

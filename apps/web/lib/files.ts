@@ -17,8 +17,8 @@ export const filePath = (key: string) => path.join(/*turbopackIgnore: true*/ DIR
 
 export class TooLarge extends Error {}
 
-// Streams the body to disk; aborts and removes the partial file beyond MAX_SIZE.
-export async function saveFile(workspaceId: string, body: ReadableStream<Uint8Array>) {
+// Streams the body to disk; aborts and removes the partial file beyond max bytes.
+export async function saveFile(workspaceId: string, body: ReadableStream<Uint8Array>, max = MAX_SIZE) {
   const key = `${workspaceId}/${randomUUID()}`;
   const p = filePath(key);
   await mkdir(path.dirname(p), { recursive: true });
@@ -27,7 +27,7 @@ export async function saveFile(workspaceId: string, body: ReadableStream<Uint8Ar
     await pipeline(Readable.fromWeb(body as NodeReadableStream<Uint8Array>), async function* (src: AsyncIterable<Buffer>) {
       for await (const chunk of src) {
         size += chunk.length;
-        if (size > MAX_SIZE) throw new TooLarge();
+        if (size > max) throw new TooLarge();
         yield chunk;
       }
     }, createWriteStream(p));

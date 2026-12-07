@@ -1,12 +1,17 @@
+import { asc, eq } from 'drizzle-orm';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { RealtimeConnection } from '@/components/Realtime';
 import { IncomingCall } from '@/components/call/IncomingCall';
 import { Sidebar } from '@/components/Sidebar';
+import { DndMenu, SoundsProvider, StatusDot } from '@/components/Sounds';
 import { Avatar, Icon, initials, Logo } from '@/components/ui';
 import { requireUser } from '@/lib/auth';
 import { getMyConversations } from '@/lib/chat';
+import { withTenant } from '@/lib/db';
 import { getT } from '@/lib/i18n-server';
+import { ringtone } from '@/lib/schema';
+import { withDefaults } from '@/lib/sounds';
 import { logout } from '../auth/actions';
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -14,7 +19,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const [items, t] = [await getMyConversations(), await getT()];
   // A call-only guest has no app outside the call; room guests see just their room.
   if (me.role === 'guest' && !items.some((c) => c.myRole === 'guest')) redirect('/j/done');
+  const tones = await withTenant(ws.id, (tx) => tx.select({ id: ringtone.id, name: ringtone.name }).from(ringtone).where(eq(ringtone.userId, me.id)).orderBy(asc(ringtone.createdAt)));
+  const convs = Object.fromEntries(items.map((c) => [c.id, { title: c.title, dm: c.kind === 'dm' }]));
   return (
+    <SoundsProvider sounds={withDefaults(me.sounds)} tones={tones} me={{ id: me.id, name: me.name }} convs={convs}>
     <div className="app">
       <RealtimeConnection url={process.env.REALTIME_URL ?? '/rt'} />
       {/* ponytail: one workspace per tenant domain in the web app; the multi-tenant rail comes with the desktop app (M5). */}
@@ -26,10 +34,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <details className="menu">
           <summary aria-label={t('rail.account')} style={{ cursor: 'pointer', position: 'relative' }}>
             <Avatar id={me.id} name={me.name} size={36} />
-            <span style={{ position: 'absolute', right: -1, bottom: -1, width: 11, height: 11, borderRadius: '50%', background: 'var(--live)', border: '2px solid var(--bg)' }} />
+            <StatusDot />
           </summary>
           <div className="menu-list up">
             <div style={{ padding: '6px 10px' }}><b>{me.name}</b><div className="faint" style={{ fontSize: 12 }}>{me.email}</div></div>
+            {me.role !== 'guest' && <DndMenu />}
             <form action={logout}><button style={{ width: '100%' }}>{t('rail.logout')}</button></form>
           </div>
         </details>
@@ -38,5 +47,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <Sidebar workspaceName={ws.name} me={me.id} items={items} canCreate={me.role !== 'guest'} />
       {children}
     </div>
+    </SoundsProvider>
   );
 }

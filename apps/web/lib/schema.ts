@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { type AnyPgColumn, bigint, boolean, index, integer, jsonb, pgPolicy, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import type { Sounds } from './sounds.ts';
 
 // Every content table carries workspace_id and this policy. The app connects as piecard_app
 // (no owner, no superuser) and sets app.workspace_id per transaction (lib/db.ts withTenant).
@@ -34,6 +35,7 @@ export const user = pgTable('user', {
   lastActiveAt: ts(),
   readReceipts: boolean().notNull().default(true), // off: sends none and sees none
   quickReactions: jsonb().$type<string[]>(),
+  sounds: jsonb().$type<Partial<Sounds>>().notNull().default({}), // ringtones, do not disturb, notification levels (lib/sounds.ts)
   // Guests (role guest) are accounts too, so sessions, messages and calls work unchanged. Call-only guests get a
   // placeholder e-mail. status invited = waiting room, active = admitted, disabled = declined, revoked or call over.
   inviteLinkId: uuid().references((): AnyPgColumn => inviteLink.id, { onDelete: 'set null' }),
@@ -165,3 +167,17 @@ export const auditLog = pgTable('audit_log', {
   target: text().notNull(), // human-readable: room and link or guest name
   createdAt: ts().notNull().defaultNow(),
 }, (t) => [index().on(t.workspaceId, t.createdAt), tenant()]);
+
+// Own ringtones: private to the uploader, max 10 per user, max 2 MB. File on disk like attachments.
+// ponytail: stored as uploaded (no trimming to 30 s, no -16 LUFS, no AAC/Opus): the player loops the first 30 s.
+// Server-side ffmpeg transcoding comes with the mobile apps, which need .m4a/.ogg files.
+export const ringtone = pgTable('ringtone', {
+  id: uuid().primaryKey().defaultRandom(),
+  workspaceId: workspaceId(),
+  userId: uuid().notNull().references(() => user.id, { onDelete: 'cascade' }),
+  name: text().notNull(),
+  storageKey: text().notNull(),
+  mime: text().notNull(),
+  size: integer().notNull(),
+  createdAt: ts().notNull().defaultNow(),
+}, (t) => [index().on(t.userId), tenant()]);

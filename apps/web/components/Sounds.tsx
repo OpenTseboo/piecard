@@ -1,0 +1,85 @@
+'use client';
+import { usePathname, useRouter } from 'next/navigation';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { setDnd } from '@/app/(app)/sounds';
+import { inDnd, mentions, messageLevel, type Sounds } from '@/lib/sounds';
+import type { T } from '@/lib/i18n';
+import { useT } from './I18n';
+import { useRealtime } from './Realtime';
+import { audioReady, isBuiltin, playMessageSound } from './tones';
+
+type Tone = { id: string; name: string };
+type Ctx = { sounds: Sounds; tones: Tone[] };
+const SoundsCtx = createContext<Ctx | null>(null);
+export const useSounds = () => useContext(SoundsCtx)!;
+
+export const toneName = (t: T, tones: Tone[], id: string) =>
+  isBuiltin(id) ? t(`tone.${id}`) : tones.find((x) => x.id === id)?.name ?? t('tone.nordlicht');
+
+// Desktop notification, if the user allowed them. Returns close().
+export function notify(title: string, body: string, tag: string, onClick?: () => void) {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return () => {};
+  const n = new Notification(title, { body, tag });
+  n.onclick = () => { window.focus(); onClick?.(); n.close(); };
+  return () => n.close();
+}
+
+// Holds my sound settings (synced across devices via the 'sounds' event) and plays message sounds / notifications.
+export function SoundsProvider({ sounds, tones, me, convs, children }: {
+  sounds: Sounds; tones: Tone[]; me: { id: string; name: string };
+  convs: Record<string, { title: string; dm: boolean }>; children: React.ReactNode;
+}) {
+  const t = useT();
+  const router = useRouter();
+  const active = usePathname().match(/^\/c\/([^/]+)/)?.[1];
+  const open = useRef(new Map<string, () => void>());
+
+  useRealtime((e) => {
+    if (e.type === 'sounds') return router.refresh();
+    if (e.type === 'read' && e.userId === me.id) { open.current.get(e.conversationId)?.(); open.current.delete(e.conversationId); return; }
+    if (e.type !== 'message' || !e.new || e.message.authorId === me.id || e.message.call) return;
+    const m = e.message, c = convs[m.conversationId];
+    const level = messageLevel(sounds, m.conversationId, m.authorId, c?.dm ?? false);
+    if (level === 'off' || (level === 'mentions' && !mentions(m.text, me.name)) || inDnd(sounds, new Date())) return;
+    if (m.conversationId === active && !document.hidden) return; // already on screen
+    playMessageSound(sounds.messageSound);
+    if (document.hidden || !audioReady()) {
+      const title = c && !c.dm ? t('notify.message', { name: m.authorName, title: c.title }) : m.authorName;
+      open.current.set(m.conversationId, notify(title, m.text.slice(0, 200), `msg-${m.conversationId}`, () => router.push(`/c/${m.conversationId}?m=${m.id}`)));
+    }
+  });
+
+  return <SoundsCtx.Provider value={{ sounds, tones }}>{children}</SoundsCtx.Provider>;
+}
+
+const tomorrow8 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(8, 0, 0, 0); return d.toISOString(); };
+
+// Status dot on my avatar (moon during "do not disturb").
+export function StatusDot() {
+  const { sounds } = useSounds();
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => { const i = setInterval(() => setNow(new Date()), 30_000); return () => clearInterval(i); }, []);
+  const dnd = inDnd(sounds, now);
+  return dnd
+    ? <span className="status-dot moon" aria-hidden>☾</span>
+    : <span className="status-dot" aria-hidden />;
+}
+
+// "Do not disturb" entries of the account menu.
+export function DndMenu() {
+  const t = useT();
+  const { sounds } = useSounds();
+  const manual = sounds.dndUntil && new Date(sounds.dndUntil) > new Date();
+  const label = !manual ? (inDnd(sounds, new Date()) ? t('dnd.scheduled') : null)
+    : sounds.dndUntil!.startsWith('9999') ? t('dnd.on') : t('dnd.until', { time: new Date(sounds.dndUntil!).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) });
+  return <>
+    <div className="section-label" style={{ padding: '6px 10px 2px' }}>{label ?? t('dnd.label')}</div>
+    {manual
+      ? <button type="button" onClick={() => setDnd(null)}>{t('dnd.off')}</button>
+      : <>
+        <button type="button" onClick={() => setDnd(new Date(Date.now() + 3_600_000).toISOString())}>{t('dnd.h1')}</button>
+        <button type="button" onClick={() => setDnd(tomorrow8())}>{t('dnd.tomorrow')}</button>
+        <button type="button" onClick={() => setDnd('forever')}>{t('dnd.forever')}</button>
+      </>}
+  </>;
+}
