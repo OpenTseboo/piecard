@@ -1,5 +1,10 @@
 import { and, eq, ne } from 'drizzle-orm';
+import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { logout } from '@/app/auth/actions';
+import { AutoForm } from '@/components/AutoForm';
+import { Group, Row, SetPage } from '@/components/SettingsUi';
+import { Avatar } from '@/components/ui';
 import { hashPassword, requireUser, verifyPassword } from '@/lib/auth';
 import { withTenant } from '@/lib/db';
 import { getT } from '@/lib/i18n-server';
@@ -10,9 +15,9 @@ async function saveName(form: FormData) {
   'use server';
   const { user: me, workspace: ws } = await requireUser();
   const name = String(form.get('name') ?? '').trim().slice(0, 80);
-  if (!name) redirect('/settings/profile?err=name');
+  if (!name) return 'profile.nameEmpty';
   await withTenant(ws.id, (tx) => tx.update(user).set({ name }).where(eq(user.id, me.id)));
-  redirect('/settings/profile?saved=1');
+  revalidatePath('/', 'layout');
 }
 
 // A new password signs out every other device.
@@ -31,28 +36,43 @@ async function savePassword(form: FormData) {
 }
 
 export default async function Profile({ searchParams }: { searchParams: Promise<{ saved?: string; err?: string }> }) {
-  const { user: me } = await requireUser();
+  const { user: me, workspace: ws } = await requireUser();
   const [t, { saved, err }] = [await getT(), await searchParams];
+  const role = me.role === 'guest' ? t('draw.guest') : me.role === 'admin' ? t('common.admin') : t('common.member');
   return (
-    <main className="page" style={{ maxWidth: 560 }}>
-      <h1>{t('settings.profile')}</h1>
-      {saved && <div className="notice" role="status">{t(saved === 'pw' ? 'profile.pwSaved' : 'appearance.saved')}</div>}
-      {err && <div className="notice error" role="alert">{t(err === 'current' ? 'profile.wrongCurrent' : err === 'name' ? 'profile.nameEmpty' : 'invite.mismatch')}</div>}
-      <form className="stack" action={saveName}>
-        <label className="field">{t('profile.name')}<input name="name" defaultValue={me.name} maxLength={80} required autoComplete="name" /></label>
-        <div className="field">{t('profile.email')}<span className="muted" style={{ fontWeight: 400 }}>{me.email}</span></div>
-        <button className="btn primary" style={{ alignSelf: 'flex-start' }}>{t('common.save')}</button>
-      </form>
+    <SetPage title={t('settings.profile')} intro={t('profile.intro')}>
+      {saved && <div className="notice" role="status">{t('profile.pwSaved')}</div>}
+      {err && <div className="notice error" role="alert">{t(err === 'current' ? 'profile.wrongCurrent' : 'invite.mismatch')}</div>}
+      <Group>
+        <div className="profile-hero">
+          <Avatar id={me.id} name={me.name} size={64} />
+          <div className="grow stack" style={{ gap: 2 }}>
+            <h2>{me.name}</h2>
+            <span className="muted">{[role, ws.name].join(' · ')}</span>
+          </div>
+        </div>
+        <AutoForm action={saveName}>
+          <Row label={t('profile.name')} hint={t('profile.nameHint')} htmlFor="name">
+            <input id="name" name="name" defaultValue={me.name} maxLength={80} required autoComplete="name" />
+          </Row>
+        </AutoForm>
+        <Row label={t('profile.email')} hint={t('profile.emailHint')}><span className="muted">{me.email}</span></Row>
+      </Group>
       {me.role !== 'guest' && (
-        <form className="stack" action={savePassword}>
-          <h2 style={{ margin: 0, fontSize: 16 }}>{t('profile.password')}</h2>
-          <label className="field">{t('profile.current')}<input name="current" type="password" autoComplete="current-password" required /></label>
-          <label className="field">{t('invite.password')}<input name="password" type="password" autoComplete="new-password" minLength={10} required /></label>
-          <label className="field">{t('invite.password2')}<input name="password2" type="password" autoComplete="new-password" minLength={10} required /></label>
-          <span className="faint" style={{ fontSize: 12 }}>{t('profile.pwHint')}</span>
-          <button className="btn" style={{ alignSelf: 'flex-start' }}>{t('profile.pwSubmit')}</button>
-        </form>
+        <Group title={t('profile.password')} hint={t('profile.pwHint')}>
+          <form action={savePassword}>
+            <Row label={t('profile.current')} htmlFor="pw-current"><input id="pw-current" name="current" type="password" autoComplete="current-password" required /></Row>
+            <Row label={t('invite.password')} htmlFor="pw-new"><input id="pw-new" name="password" type="password" autoComplete="new-password" minLength={10} required /></Row>
+            <Row label={t('invite.password2')} htmlFor="pw-new2"><input id="pw-new2" name="password2" type="password" autoComplete="new-password" minLength={10} required /></Row>
+            <div className="set-group-foot"><button className="btn">{t('profile.pwSubmit')}</button></div>
+          </form>
+        </Group>
       )}
-    </main>
+      <Group danger>
+        <Row label={t('profile.logout')} hint={t('profile.logoutHint')}>
+          <form action={logout}><button className="btn" style={{ color: 'var(--danger)' }}>{t('profile.logout')}</button></form>
+        </Row>
+      </Group>
+    </SetPage>
   );
 }

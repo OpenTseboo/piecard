@@ -97,7 +97,7 @@ test('admin creates an account, both chat in real time', async ({ browser }) => 
   await activate(second, await inviteLink('arvid@e2e.example'));
   await expect(second).not.toHaveURL(/\/auth\//);
   await admin.goto('/settings/devices');
-  await expect(admin.locator('.card')).toHaveCount(2);
+  await expect(admin.locator('.device-row')).toHaveCount(2);
   await expect(admin.getByText('Dieses Gerät')).toBeVisible();
   await admin.goto('/settings/profile');
   await admin.getByLabel('Aktuelles Passwort').fill('falsch-falsch-1');
@@ -112,6 +112,12 @@ test('admin creates an account, both chat in real time', async ({ browser }) => 
   await expect(admin.getByText('Passwort geändert. Andere Geräte sind abgemeldet.')).toBeVisible();
   await second.reload();
   await expect(second).toHaveURL(/\/login/);
+
+  // Settings save on change and confirm with a toast
+  await admin.goto('/settings/messages');
+  await admin.getByRole('switch').first().uncheck();
+  await expect(admin.getByText('Gespeichert.')).toBeVisible();
+  expect((await sql`select read_receipts from "user" where email = 'arvid@e2e.example'`)[0].read_receipts).toBe(false);
 });
 
 test('tenant isolation: unknown host is 404, well-known names the tenant', async ({ request }) => {

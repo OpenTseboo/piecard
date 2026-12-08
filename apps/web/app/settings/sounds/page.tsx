@@ -1,4 +1,5 @@
 import { and, asc, eq, ne } from 'drizzle-orm';
+import { SetPage } from '@/components/SettingsUi';
 import { SoundsSettings } from '@/components/SoundsSettings';
 import { requireUser } from '@/lib/auth';
 import { getMyConversations } from '@/lib/chat';
@@ -18,12 +19,8 @@ export default async function SoundsPage() {
   ] as const);
   const rooms = (await getMyConversations()).filter((c) => c.kind !== 'dm').map((c) => ({ id: c.id, name: c.title }));
   return (
-    <main className="page" style={{ maxWidth: 860 }}>
-      <div>
-        <h1>{t('settings.sounds')}</h1>
-        <div className="muted" style={{ marginTop: 4 }}>{t('sounds.intro')}</div>
-      </div>
+    <SetPage title={t('settings.sounds')} intro={t('sounds.intro')}>
       <SoundsSettings initial={withDefaults(me.sounds)} tones={tones} people={people} rooms={rooms} />
-    </main>
+    </SetPage>
   );
 }

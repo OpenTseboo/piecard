@@ -1,43 +1,48 @@
 import { cookies } from 'next/headers';
-import { redirect } from 'next/navigation';
+import { AutoForm } from '@/components/AutoForm';
+import { Group, Row, SetPage } from '@/components/SettingsUi';
 import { requireUser } from '@/lib/auth';
 import { getLocale, getT } from '@/lib/i18n-server';
 
 async function save(form: FormData) {
   'use server';
+  await requireUser();
   const c = await cookies();
   const year = { path: '/', maxAge: 365 * 86_400, sameSite: 'lax' as const };
   const theme = String(form.get('theme'));
   if (theme === 'light' || theme === 'dark') c.set('theme', theme, year); else c.delete('theme');
   const lang = String(form.get('lang'));
   if (lang === 'de' || lang === 'en') c.set('lang', lang, year);
-  redirect('/settings/appearance?saved=1');
 }
 
-export default async function Appearance({ searchParams }: { searchParams: Promise<{ saved?: string }> }) {
+// Mini window per theme: sidebar and content with a few lines; "system" shows both halves.
+const Preview = ({ mode }: { mode: 'system' | 'light' | 'dark' }) => {
+  const half = (m: 'light' | 'dark') => <><i className={`${m} side`}><b className="acc" /><b /><b /></i><i className={m}><b /><b /><b /></i></>;
+  return <span className={`theme-prev${mode === 'system' ? ' split' : ''}`} aria-hidden>{mode === 'system' ? <>{half('light')}{half('dark')}</> : half(mode)}</span>;
+};
+
+export default async function Appearance() {
   await requireUser();
-  const [t, locale, theme, { saved }] = [await getT(), await getLocale(), (await cookies()).get('theme')?.value ?? 'system', await searchParams];
-  const radio = (name: string, value: string, label: string, current: string) => (
-    <label className="check"><input type="radio" name={name} value={value} defaultChecked={current === value} />{label}</label>
-  );
+  const [t, locale, theme] = [await getT(), await getLocale(), (await cookies()).get('theme')?.value ?? 'system'];
   return (
-    <main className="page" style={{ maxWidth: 560 }}>
-      <h1>{t('settings.appearance')}</h1>
-      {saved && <div className="notice" role="status">{t('appearance.saved')}</div>}
-      <form className="stack" action={save}>
-        <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0, gap: 10 }}>
-          <legend className="field" style={{ marginBottom: 10 }}>{t('appearance.theme')}</legend>
-          {radio('theme', 'system', t('appearance.system'), theme)}
-          {radio('theme', 'light', t('appearance.light'), theme)}
-          {radio('theme', 'dark', t('appearance.dark'), theme)}
-        </fieldset>
-        <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0, gap: 10 }}>
-          <legend className="field" style={{ marginBottom: 10 }}>{t('appearance.language')}</legend>
-          {radio('lang', 'de', 'Deutsch', locale)}
-          {radio('lang', 'en', 'English', locale)}
-        </fieldset>
-        <button className="btn primary" style={{ alignSelf: 'flex-start' }}>{t('common.save')}</button>
-      </form>
-    </main>
+    <SetPage title={t('settings.appearance')} intro={t('appearance.intro')}>
+      <AutoForm action={save}>
+        <Group title={t('appearance.theme')} hint={t('appearance.themeHint')}>
+          <div className="theme-pick" role="radiogroup" aria-label={t('appearance.theme')}>
+            {(['system', 'light', 'dark'] as const).map((m) => (
+              <label key={m} className="theme-opt">
+                <input type="radio" name="theme" value={m} defaultChecked={theme === m} />
+                <Preview mode={m} />{t(`appearance.${m}`)}
+              </label>
+            ))}
+          </div>
+        </Group>
+        <Group>
+          <Row label={t('appearance.language')} hint={t('appearance.languageHint')} htmlFor="lang">
+            <select id="lang" name="lang" defaultValue={locale}><option value="de">Deutsch</option><option value="en">English</option></select>
+          </Row>
+        </Group>
+      </AutoForm>
+    </SetPage>
   );
 }

@@ -40,7 +40,7 @@ test('ringtones: default, upload, exception, delete in use', async ({ page }) =>
 
   await page.getByLabel('Ausnahme hinzufügen für …').selectOption({ label: 'Lena Hoffmann' });
   await page.getByLabel('Klingelton: Lena Hoffmann').selectOption({ label: 'Nordwerk-Jingle' });
-  await page.getByLabel('Durchklingeln bei „Nicht stören“: Lena Hoffmann').selectOption('Ja');
+  await page.getByRole('switch', { name: 'Durchklingeln bei „Nicht stören“: Lena Hoffmann' }).check();
   await expect.poll(async () => Object.values((await sounds()).rules)).toEqual([{ kind: 'person', tone: tone.id, ringThrough: true }]);
 
   let asked = '';
