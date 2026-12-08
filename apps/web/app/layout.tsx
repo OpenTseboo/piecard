@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
 import { cookies } from 'next/headers';
 import { I18nProvider } from '@/components/I18n';
+import { PersonPopover } from '@/components/Person';
 import { Toaster } from '@/components/Toast';
 import { getLocale } from '@/lib/i18n-server';
 import './globals.css';
@@ -16,7 +17,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const locale = await getLocale();
   return (
     <html lang={locale} data-theme={theme === 'light' || theme === 'dark' ? theme : undefined} className={inter.variable}>
-      <body><I18nProvider locale={locale}>{children}<Toaster /></I18nProvider></body>
+      <body><I18nProvider locale={locale}>{children}<Toaster /><PersonPopover /></I18nProvider></body>
     </html>
   );
 }

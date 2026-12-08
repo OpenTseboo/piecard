@@ -1,3 +1,4 @@
+import { ago } from '@/lib/ago';
 import { asc, eq, ne } from 'drizzle-orm';
 import Link from 'next/link';
 import { Avatar, Icon } from '@/components/ui';
@@ -9,16 +10,6 @@ import { conversation, user } from '@/lib/schema';
 import { accountAction, createAccount, importCsv } from './actions';
 
 type Sp = { q?: string; filter?: string; new?: string; msg?: string; email?: string; n?: string; skipped?: string };
-
-function ago(d: Date | null, locale: string) {
-  if (!d) return '–';
-  const s = (d.getTime() - Date.now()) / 1000;
-  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
-  for (const [unit, sec] of [['year', 31_536_000], ['month', 2_592_000], ['day', 86_400], ['hour', 3600], ['minute', 60]] as const) {
-    if (Math.abs(s) >= sec) return rtf.format(Math.round(s / sec), unit);
-  }
-  return rtf.format(0, 'second'); // "jetzt" / "now"
-}
 
 export default async function Accounts({ searchParams }: { searchParams: Promise<Sp> }) {
   const { user: me, workspace: ws } = await requireAdmin();

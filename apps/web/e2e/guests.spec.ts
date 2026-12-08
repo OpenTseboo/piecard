@@ -39,7 +39,7 @@ test('guest link: waiting room, admit, call, nothing left after the call', async
   await arvid.getByLabel(/Lena Hoffmann/).check();
   await arvid.getByLabel('Name (für eine Team-Gruppe)').fill('Relaunch Nordwerk');
   await arvid.getByRole('button', { name: 'Starten' }).click();
-  await expect(arvid.getByRole('heading', { name: 'Relaunch Nordwerk' })).toBeVisible();
+  await expect(arvid.getByRole('heading', { name: 'Relaunch Nordwerk', level: 1 })).toBeVisible();
   const convId = arvid.url().match(/\/c\/([^/?]+)/)![1];
   await arvid.getByLabel('Gäste zulassen').check();
   await arvid.getByRole('button', { name: 'Speichern' }).click();

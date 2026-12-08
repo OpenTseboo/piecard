@@ -76,9 +76,10 @@ export function flash(id: number) {
 
 const noMembers: { id: string; name: string }[] = [];
 
-export function Conversation({ id, me, quick, title, guests, initial, hasMore: initialMore, reads: initialReads, focus, receipts, members = noMembers }: {
+export function Conversation({ id, me, quick, title, guests, initial, hasMore: initialMore, reads: initialReads, focus, receipts, members = noMembers, intro }: {
   id: string; me: Me; quick: string[]; title: string; guests: boolean; initial: MessageDto[]; hasMore: boolean; members?: { id: string; name: string }[]; // for mentions; the call chat has none
   reads: ReadState[]; focus?: number; receipts: boolean;
+  intro?: React.ReactNode; // "Start of your conversation with …", shown once the oldest message is loaded
 }) {
   const t = useT();
   const locale = useLocale();
@@ -152,7 +153,8 @@ export function Conversation({ id, me, quick, title, guests, initial, hasMore: i
       <div className="log" role="log" aria-label={t('conv.messages')} ref={log}
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
         {hasMore && <button className="btn small" style={{ alignSelf: 'center' }} onClick={older}>{t('conv.loadOlder')}</button>}
-        {!items.length && <p className="faint" style={{ margin: 'auto' }}>{t('conv.empty')}</p>}
+        {!hasMore && intro}
+        {!items.length && <p className="faint" style={{ margin: intro ? '0 auto' : 'auto' }}>{t('conv.empty')}</p>}
         {items.map((m, i) => {
           const d = day(m.createdAt);
           return (

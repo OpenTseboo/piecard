@@ -50,7 +50,7 @@ test('admin creates an account, both chat in real time', async ({ browser }) => 
   await admin.goto('/new');
   await admin.getByLabel(/Lena Hoffmann/).check();
   await admin.getByRole('button', { name: 'Starten' }).click();
-  await expect(admin.getByRole('heading', { name: 'Lena Hoffmann' })).toBeVisible();
+  await expect(admin.getByRole('heading', { name: 'Lena Hoffmann', level: 1 })).toBeVisible();
   await admin.getByLabel('Nachricht an Lena Hoffmann').fill('Hallo Lena, Staging ist aktualisiert.');
   await admin.keyboard.press('Enter');
 
@@ -65,6 +65,17 @@ test('admin creates an account, both chat in real time', async ({ browser }) => 
   await expect(admin.locator('.nav-item .avatar .status-dot')).toHaveClass('status-dot');
   await lena.getByLabel('Nachricht an Arvid H.').fill('Moment');
   await expect(admin.getByText('Lena schreibt …')).toBeVisible();
+
+  // People: the DM starts with an intro, the header shows Lena's status, her name opens the profile card
+  await expect(admin.getByText('Das ist der Anfang eurer Unterhaltung.')).toBeVisible();
+  await expect(admin.locator('.main-head')).toContainText('Online');
+  await admin.getByRole('log').getByRole('button', { name: 'Lena Hoffmann' }).first().click();
+  const card = admin.getByRole('dialog', { name: 'Lena Hoffmann' });
+  await expect(card).toContainText('Mitglied');
+  await expect(card).toContainText('Online');
+  await expect(card.getByRole('button', { name: 'Anrufen' })).toBeVisible();
+  await admin.keyboard.press('Escape');
+  await expect(card).toBeHidden();
 
   // Message survives reload (stored once, despite optimistic copy)
   await admin.reload();

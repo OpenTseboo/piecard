@@ -2,7 +2,7 @@
 import { and, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
-import { getMessage, isParticipant, listMessages } from '@/lib/chat';
+import { getMessage, getMyConversations, isParticipant, listMessages } from '@/lib/chat';
 import { withTenant, type Tx } from '@/lib/db';
 import { removeFiles } from '@/lib/files';
 import { canAddMembers, canCreateConversation, canEditRoom, kindFor, validateNewConversation } from '@/lib/permissions';
@@ -162,11 +162,8 @@ export async function createConversation(form: FormData) {
     const err = validateNewConversation(kind, others.length + 1, name);
     if (err) return { err };
     if (kind === 'dm') { // reuse the existing DM between the two
-      const [dm] = await tx.select({ id: conversation.id }).from(conversation)
-        .innerJoin(participant, eq(participant.conversationId, conversation.id))
-        .where(and(eq(conversation.kind, 'dm'), inArray(participant.userId, [me.id, others[0]])))
-        .groupBy(conversation.id).having(sql`count(*) = 2`);
-      if (dm) return { id: dm.id };
+      const dm = await findDm(tx, me.id, others[0]);
+      if (dm) return { id: dm };
     }
     const [c] = await tx.insert(conversation).values({ workspaceId: ws.id, kind, name, description, createdBy: me.id }).returning();
     await tx.insert(participant).values([me.id, ...others].map((userId) => ({
@@ -178,6 +175,45 @@ export async function createConversation(form: FormData) {
   if ('notify' in id && id.notify) await publish(ws.id, id.notify, { type: 'conversation', conversationId: id.id });
   redirect(`/c/${id.id}`);
 }
+
+const findDm = async (tx: Tx, a: string, b: string) => (await tx.select({ id: conversation.id }).from(conversation)
+  .innerJoin(participant, eq(participant.conversationId, conversation.id))
+  .where(and(eq(conversation.kind, 'dm'), inArray(participant.userId, [a, b])))
+  .groupBy(conversation.id).having(sql`count(*) = 2`))[0]?.id;
+
+// DM with one person for the profile card's call button: existing one or a new one.
+export async function openDm(other: string) {
+  const { user: me, workspace: ws } = await requireUser();
+  if (!canCreateConversation(me.role) || other === me.id) throw new Error('forbidden');
+  const res = await withTenant(ws.id, async (tx) => {
+    if (!(await activeUsers(tx, [other])).length) throw new Error('forbidden');
+    const dm = await findDm(tx, me.id, other);
+    if (dm) return { id: dm, created: false };
+    const [c] = await tx.insert(conversation).values({ workspaceId: ws.id, kind: 'dm', createdBy: me.id }).returning();
+    await tx.insert(participant).values([me.id, other].map((userId) => ({ workspaceId: ws.id, conversationId: c.id, userId, role: 'member' as const })));
+    return { id: c.id, created: true };
+  });
+  if (res.created) await publish(ws.id, [me.id, other], { type: 'conversation', conversationId: res.id });
+  return res.id;
+}
+
+// Profile card: who someone is, when they were last here, what we share. Guests only see people they share a conversation with.
+export async function personCard(id: string) {
+  const { user: me, workspace: ws } = await requireUser();
+  const convs = (await getMyConversations()).filter((c) => c.members.some((m) => m.id === id));
+  if (me.role === 'guest' && !convs.length) throw new Error('forbidden');
+  const [u] = await withTenant(ws.id, (tx) => tx.select({ name: user.name, role: user.role, company: user.company, status: user.status, lastActiveAt: user.lastActiveAt })
+    .from(user).where(eq(user.id, id)));
+  if (!u) throw new Error('not found');
+  return {
+    id, self: id === me.id, name: u.name, role: u.role, company: u.company, disabled: u.status === 'disabled',
+    lastActiveAt: u.lastActiveAt?.toISOString() ?? null,
+    dm: convs.find((c) => c.kind === 'dm')?.id ?? null,
+    shared: convs.filter((c) => c.kind !== 'dm').map((c) => ({ id: c.id, title: c.title, kind: c.kind })),
+    canMessage: canCreateConversation(me.role) && id !== me.id && u.status === 'active' && u.role !== 'guest',
+  };
+}
+export type PersonCardDto = Awaited<ReturnType<typeof personCard>>;
 
 async function roomContext(conversationId: string) {
   const s = await requireUser();

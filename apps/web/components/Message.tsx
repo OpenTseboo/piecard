@@ -5,6 +5,7 @@ import type { MessageDto } from '@/lib/redis';
 import { AttachmentList, QuoteAttachment } from './Attachments';
 import { EmojiPicker } from './EmojiPicker';
 import { useLocale, useT } from './I18n';
+import { PersonButton } from './Person';
 import { RichText } from './RichText';
 import { Avatar, Icon } from './ui';
 
@@ -75,10 +76,10 @@ export function Message({ m, me, quick, onReply, onThread, onJump, footer }: {
           {picker && <EmojiPicker onPick={react} onClose={() => setPicker(false)} />}
         </div>
       )}
-      <Avatar id={m.authorId} name={m.authorName} size={36} />
+      <PersonButton id={m.authorId} name={m.authorName} decorative><Avatar id={m.authorId} name={m.authorName} size={36} /></PersonButton>
       <div className="grow msg-body">
         <div className="msg-head">
-          <b>{m.authorName}</b>
+          <PersonButton id={m.authorId} name={m.authorName} className="person-name-btn"><b>{m.authorName}</b></PersonButton>
           {m.authorGuest != null && <span className="guest-badge">{m.authorGuest ? t('guest.badge', { company: m.authorGuest }) : t('draw.guest')}</span>}
           <span className="msg-time">{m.pending ? t('conv.sending') : time(m.createdAt)}</span>
           {m.editedAt && !m.deleted && <span className="msg-time">· {t('msg.edited')}</span>}
