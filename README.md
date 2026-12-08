@@ -109,5 +109,5 @@ Rust 1.85 lokal: neue Abhängigkeiten mit `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERS
 - **Tipp-Indikator über eine Server-Action** (höchstens alle 3 s), die Mitgliedschaft prüft und an die anderen Mitglieder verteilt.
 - **Entwürfe nur lokal** (`localStorage` pro Unterhaltung und Thread), kein Abgleich zwischen Geräten.
 - **Markdown nur als kleine Teilmenge** (`lib/markdown.ts`): Codeblöcke, Inline-Code, fett, kursiv, durchgestrichen, Links. Keine Listen, Zitate, Überschriften; Vorschau und Benachrichtigungen zeigen den Rohtext.
-- **BUG offen:** Wer offline gestellt ist, sendet trotzdem Lesebestätigungen. Laut Spec unterdrückt „Als offline anzeigen“ Lesebestätigungen und Tipp-Anzeige (`markRead` und `typing` müssen das serverseitig prüfen). Gemeldet am 08.12.2026.
+- **Lesebestätigung bei „Nicht stören“:** Der eigene Lesestand (`last_read_message_id`, für Ungelesen) und der sichtbare (`seen_message_id`, für „Gesehen von“) sind getrennt. Während „Nicht stören“ bewegt sich nur der eigene; erst beim nächsten Lesen danach sehen andere die Bestätigung. Eine eigene Nachricht setzt beide. Das spätere „Als offline anzeigen“ hängt sich an dieselbe Prüfung in `markRead`.
 - **Später:** Settings-Bereiche Audio & Video und Aufbewahrung, 2FA selbst einschalten, TOTP-Replay-Schutz.

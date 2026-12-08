@@ -95,4 +95,16 @@ test('quote, reactions, edit, delete and threads sync live', async ({ browser })
 
   // Seen by: Lena has read everything
   await expect(arvid.getByLabel(/Gesehen von: Lena Hoffmann/)).toBeVisible();
+
+  // In "do not disturb" Lena reads without a receipt, also not after a reload; her own unread count still clears
+  await sql`update "user" set sounds = sounds || '{"dndUntil": "9999-12-31T00:00:00.000Z"}' where email = 'lena@m2.example'`;
+  await arvid.getByLabel('Nachricht an Lena Hoffmann').fill('Liest du das?');
+  await arvid.keyboard.press('Enter');
+  await expect(lena.getByRole('log')).toContainText('Liest du das?');
+  await expect.poll(async () => (await sql`select p.last_read_message_id = (select max(id) from message where conversation_id = p.conversation_id) ok
+    from participant p join "user" u on u.id = p.user_id where u.email = 'lena@m2.example' and p.conversation_id = (select conversation_id from message where body->>'text' = 'Liest du das?')`)[0].ok).toBe(true);
+  await arvid.reload();
+  await expect(arvid.getByRole('log')).toContainText('Liest du das?');
+  await expect(arvid.getByLabel(/Gesehen von/)).toHaveCount(0);
+  await sql`update "user" set sounds = sounds - 'dndUntil' where email = 'lena@m2.example'`;
 });

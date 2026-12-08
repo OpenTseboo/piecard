@@ -140,7 +140,7 @@ export async function listMessages(tx: Tx, conversationId: string, opts: { befor
 // "Seen by": read position of every other participant. Empty for users who switched receipts off, and those users are left out.
 export async function readStates(tx: Tx, conversationId: string, me: { id: string; readReceipts: boolean }) {
   if (!me.readReceipts) return [];
-  return tx.select({ userId: participant.userId, name: user.name, messageId: participant.lastReadMessageId, at: participant.lastReadAt })
+  return tx.select({ userId: participant.userId, name: user.name, messageId: participant.seenMessageId, at: participant.lastReadAt })
     .from(participant).innerJoin(user, eq(user.id, participant.userId))
     .where(and(eq(participant.conversationId, conversationId), ne(participant.userId, me.id), eq(user.readReceipts, true)))
     .then((rows) => rows.map((r) => ({ ...r, at: r.at?.toISOString() ?? null })));

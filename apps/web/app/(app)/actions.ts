@@ -9,6 +9,7 @@ import { canAddMembers, canCreateConversation, canEditRoom, kindFor, validateNew
 import { publish, rateLimited, realtimeToken as issueRt } from '@/lib/redis';
 import { attachment, conversation, inviteLink, message, participant, reaction, user } from '@/lib/schema';
 import { disableGuests } from '@/lib/guests';
+import { inDnd, withDefaults } from '@/lib/sounds';
 
 export async function realtimeToken() {
   const s = await requireUser();
@@ -54,7 +55,7 @@ export async function sendMessage(conversationId: string, clientId: string, text
         eq(attachment.conversationId, conversationId), isNull(attachment.messageId)));
     }
     await tx.update(conversation).set({ lastMessageAt: row.createdAt }).where(eq(conversation.id, conversationId));
-    await tx.update(participant).set({ lastReadMessageId: row.id, lastReadAt: row.createdAt })
+    await tx.update(participant).set({ lastReadMessageId: row.id, seenMessageId: row.id, lastReadAt: row.createdAt }) // writing shows presence, even in DND
       .where(and(eq(participant.conversationId, conversationId), eq(participant.userId, me.id)));
     const dtos = [await getMessage(tx, row.id)];
     if (row.threadRootId) dtos.push(await getMessage(tx, row.threadRootId)); // new thread stats
@@ -134,12 +135,17 @@ export async function fetchMessages(conversationId: string, opts: { before?: num
 }
 
 // Receipts go out only when both sides have them on: readStates() filters the receiving side.
+// Own unread state always moves; the "seen" others get only outside "do not disturb" and with receipts on.
 export async function markRead(conversationId: string, messageId: number) {
   const { user: me, workspace: ws } = await requireUser();
+  const visible = me.readReceipts && !inDnd(withDefaults(me.sounds), new Date());
   const res = await withTenant(ws.id, async (tx) => {
-    const [p] = await tx.update(participant).set({ lastReadMessageId: messageId, lastReadAt: new Date() })
-      .where(and(eq(participant.conversationId, conversationId), eq(participant.userId, me.id), lt(participant.lastReadMessageId, messageId))).returning();
-    if (!p || !me.readReceipts) return null;
+    const mine = and(eq(participant.conversationId, conversationId), eq(participant.userId, me.id));
+    await tx.update(participant).set({ lastReadMessageId: messageId }).where(and(mine, lt(participant.lastReadMessageId, messageId)));
+    if (!visible) return null;
+    const [p] = await tx.update(participant).set({ seenMessageId: messageId, lastReadAt: new Date() })
+      .where(and(mine, lt(participant.seenMessageId, messageId))).returning();
+    if (!p) return null;
     const others = await tx.select({ id: participant.userId }).from(participant).innerJoin(user, eq(user.id, participant.userId))
       .where(and(eq(participant.conversationId, conversationId), ne(participant.userId, me.id), eq(user.readReceipts, true)));
     return { at: p.lastReadAt!.toISOString(), ids: others.map((o) => o.id) };

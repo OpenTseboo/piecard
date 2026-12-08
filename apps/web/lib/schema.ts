@@ -73,8 +73,9 @@ export const participant = pgTable('participant', {
   userId: uuid().notNull().references(() => user.id, { onDelete: 'cascade' }),
   role: text({ enum: ['admin', 'member', 'guest', 'call_guest'] }).notNull().default('member'), // call_guest: only while the call runs
   historyFrom: bigint({ mode: 'number' }).notNull().default(0), // sees only messages with a higher id (guests without history)
-  lastReadMessageId: bigint({ mode: 'number' }).notNull().default(0),
-  lastReadAt: ts(),
+  lastReadMessageId: bigint({ mode: 'number' }).notNull().default(0), // own unread count
+  seenMessageId: bigint({ mode: 'number' }).notNull().default(0), // what others see as "seen": stands still during "do not disturb"
+  lastReadAt: ts(), // time of seenMessageId
 }, (t) => [primaryKey({ columns: [t.conversationId, t.userId] }), index().on(t.userId), tenant()]);
 
 export const message = pgTable('message', {
