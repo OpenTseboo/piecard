@@ -105,7 +105,7 @@ test('decline with message, LIVE badge and banner, join from the banner', async 
   // Call keeps running: sidebar badge and banner, joining from there
   await expect(lena.getByRole('link', { name: /Arvid H\./ }).getByLabel('Call läuft')).toBeVisible();
   await lena.getByRole('link', { name: /Arvid H\./ }).click();
-  await expect(lena.getByText('Kann gerade nicht')).toBeVisible(); // the decline message is in the chat
+  await expect(lena.getByRole('log').getByText('Kann gerade nicht')).toBeVisible(); // the decline message is in the chat
   await lena.getByRole('link', { name: 'Beitreten' }).click();
   await expect(arvid.locator('.tile', { hasText: 'Lena Hoffmann' })).toBeVisible({ timeout: 15_000 });
 

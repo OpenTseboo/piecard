@@ -2,14 +2,15 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import type { Conv } from '@/lib/chat';
-import { useT } from './I18n';
+import type { Conv, Preview } from '@/lib/chat';
+import { useLocale, useT } from './I18n';
 import { PresenceDot, useRealtime } from './Realtime';
 import { Search } from './Search';
 import { Avatar, Icon } from './ui';
 
 export function Sidebar({ workspaceName, me, items: initial, canCreate }: { workspaceName: string; me: string; items: Conv[]; canCreate: boolean }) {
   const t = useT();
+  const locale = useLocale();
   const router = useRouter();
   const path = usePathname();
   const active = path.match(/^\/c\/([^/]+)/)?.[1];
@@ -23,11 +24,14 @@ export function Sidebar({ workspaceName, me, items: initial, canCreate }: { work
     if (e.type === 'open') { if (opened.current) router.refresh(); opened.current = true; return; }
     if (e.type !== 'message' || !e.new || (e.message.threadRootId && !e.message.alsoInChannel)) return; // edits, reactions, thread-only replies
     const { conversationId, authorId } = e.message;
+    const m = e.message;
+    // ponytail: edits and deletes of the newest message show after the next refresh
+    const last: Preview = { text: m.text.slice(0, 200), authorId, author: m.authorName, at: m.createdAt, files: m.attachments.length > 0, call: !!m.call, deleted: false };
     if (!items.some((c) => c.id === conversationId)) return router.refresh();
     setItems((list) => {
       const c = list.find((x) => x.id === conversationId)!;
       const bump = conversationId !== active && authorId !== me ? 1 : 0;
-      return [{ ...c, unread: c.unread + bump }, ...list.filter((x) => x !== c)];
+      return [{ ...c, unread: c.unread + bump, last }, ...list.filter((x) => x !== c)];
     });
   });
 
@@ -40,12 +44,21 @@ export function Sidebar({ workspaceName, me, items: initial, canCreate }: { work
         const other = c.kind === 'dm' ? c.members.find((m) => m.id !== me) : undefined;
         return (
           <Link key={c.id} href={`/c/${c.id}`} className={`nav-item${unread ? ' unread' : ''}`} aria-current={current ? 'page' : undefined}>
-            {other ? <Avatar id={other.id} name={other.name}><PresenceDot id={other.id} /></Avatar>
-              : c.kind === 'group_dm' ? <span className="avatar" style={{ width: 22, height: 22, background: 'var(--neutral)', color: 'var(--text-2)', fontSize: 10 }}>{c.members.length - 1}</span>
-              : <Icon name={c.kind === 'guest_room' ? 'users' : 'lock'} />}
-            <span className="grow">{c.title}</span>
-            {c.call && <span className="live-badge" aria-label={t('call.liveAria')}><span className="live-dot small" aria-hidden="true" />{t('call.live')}</span>}
-            {unread > 0 && <span className="badge" aria-label={t('sidebar.unread', { n: unread })}>{unread}</span>}
+            {other ? <Avatar id={other.id} name={other.name} size={32}><PresenceDot id={other.id} /></Avatar>
+              : c.kind === 'group_dm' ? <span className="avatar" style={{ width: 32, height: 32, background: 'var(--neutral)', color: 'var(--text-2)', fontSize: 12 }}>{c.members.length - 1}</span>
+              : <span className="nav-icon"><Icon name={c.kind === 'guest_room' ? 'users' : 'lock'} /></span>}
+            <span className="grow nav-text">
+              <span className="nav-line">
+                <span className="grow nav-title">{c.title}</span>
+                {c.call ? <span className="live-badge" aria-label={t('call.liveAria')}><span className="live-dot small" aria-hidden="true" />{t('call.live')}</span>
+                  : c.last && <time className="nav-time" dateTime={c.last.at}>{when(c.last.at, locale, t)}</time>}
+              </span>
+              {c.last && <span className="nav-line">
+                <span className="grow nav-preview">{preview(c.last, c.kind === 'dm', me, t)}</span>
+                {unread > 0 && <span className="badge" aria-label={t('sidebar.unread', { n: unread })}>{unread}</span>}
+              </span>}
+            </span>
+            {!c.last && unread > 0 && <span className="badge" aria-label={t('sidebar.unread', { n: unread })}>{unread}</span>}
           </Link>
         );
       })}
@@ -67,6 +80,23 @@ export function Sidebar({ workspaceName, me, items: initial, canCreate }: { work
       </nav>
     </aside>
   );
+}
+
+type T = ReturnType<typeof useT>;
+// Time of the newest message: 14:05 today, "Gestern", weekday within a week, else the date.
+function when(iso: string, locale: string, t: T) {
+  const d = new Date(iso), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 86_400_000);
+  if (days <= 0) return d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+  if (days === 1) return t('conv.yesterday');
+  return d.toLocaleDateString(locale, days < 7 ? { weekday: 'short' } : { day: 'numeric', month: 'numeric' });
+}
+
+// "Du: …" for my messages, "Lena: …" in groups, plain text in DMs. Markdown marks are dropped.
+function preview(p: Preview, dm: boolean, me: string, t: T) {
+  const body = p.deleted ? t('msg.deleted') : p.call ? t('call.missed')
+    : p.text.replace(/```[\s\S]*?```/g, ' ').replace(/[*_~`]/g, '').replace(/\s+/g, ' ').trim() || (p.files ? t('sidebar.file') : '');
+  const who = p.authorId === me ? t('common.youCap') : dm ? '' : p.author.split(' ')[0];
+  return who ? `${who}: ${body}` : body;
 }
 
 // ponytail: client-side, so wide screens see an empty main for a moment; a cookie with the layout could avoid it

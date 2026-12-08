@@ -79,7 +79,7 @@ test('admin creates an account, both chat in real time', async ({ browser }) => 
 
   // Message survives reload (stored once, despite optimistic copy)
   await admin.reload();
-  await expect(admin.getByText('Danke, schaue ich mir an!')).toHaveCount(1);
+  await expect(admin.getByRole('log').getByText('Danke, schaue ich mir an!')).toHaveCount(1);
 
   // Drafts survive a reload
   await admin.getByLabel('Nachricht an Lena Hoffmann').fill('Entwurf bleibt');

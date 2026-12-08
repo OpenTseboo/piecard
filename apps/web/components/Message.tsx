@@ -7,6 +7,7 @@ import { EmojiPicker } from './EmojiPicker';
 import { useLocale, useT } from './I18n';
 import { PersonButton } from './Person';
 import { RichText } from './RichText';
+import { toast } from './Toast';
 import { Avatar, Icon } from './ui';
 
 export type Item = MessageDto & { pending?: boolean };
@@ -66,7 +67,11 @@ export function Message({ m, me, quick, onReply, onThread, onJump, footer }: {
           <details className="menu">
             <summary className="icon-btn" aria-label={t('msg.more')}><Icon name="more" size={17} /></summary>
             <div className="menu-list">
-              <button type="button" onClick={() => navigator.clipboard?.writeText(`${location.origin}/c/${m.conversationId}?${m.threadRootId && !m.alsoInChannel ? `thread=${m.threadRootId}&` : ''}m=${m.id}`)}>{t('msg.copyLink')}</button>
+              <button type="button" onClick={(e) => {
+                e.currentTarget.closest('details')!.open = false;
+                navigator.clipboard?.writeText(`${location.origin}/c/${m.conversationId}?${m.threadRootId && !m.alsoInChannel ? `thread=${m.threadRootId}&` : ''}m=${m.id}`)
+                  .then(() => toast(t('msg.linkCopied')), () => toast(t('common.saveFailed'), true));
+              }}>{t('msg.copyLink')}</button>
               {mine && <button type="button" onClick={(e) => { e.currentTarget.closest('details')!.open = false; setEditing(true); }}>{t('msg.edit')}</button>}
               {mine && (confirm
                 ? <button type="button" style={{ color: 'var(--danger)' }} onClick={() => deleteMessage(m.id).catch(() => {})}>{t('msg.deleteConfirm')}</button>

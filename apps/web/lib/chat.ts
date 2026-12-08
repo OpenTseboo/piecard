@@ -13,7 +13,9 @@ export type Conv = {
   historyFrom: number; // I see only messages after this id (guests without history)
   members: { id: string; name: string; role: RoomRole; guest: string | null }[]; // guest: company ('' without) for guests
   call: CallDto | null; // running call: LIVE badge, banner
+  last: Preview | null; // newest message I can see, for the sidebar
 };
+export type Preview = { text: string; authorId: string; author: string; at: string; files: boolean; call: boolean; deleted: boolean };
 
 const firstName = (n: string) => n.split(' ')[0];
 // Company of a guest ('' without one), null for members: the "Guest · <company>" badge.
@@ -26,6 +28,10 @@ export async function listConversations(tx: Tx, me: string): Promise<Conv[]> {
     myRole: participant.role,
     historyFrom: participant.historyFrom,
     unread: sql<number>`(select count(*)::int from message m where m.conversation_id = "conversation"."id" and m.id > "participant"."last_read_message_id" and m.author_id <> ${me} and m.deleted_at is null and (m.thread_root_id is null or m.also_in_channel))`,
+    last: sql<Preview | null>`(select json_build_object('text', left(m.body->>'text', 200), 'authorId', m.author_id, 'author', u.name, 'at', m.created_at,
+      'files', exists(select 1 from attachment a where a.message_id = m.id), 'call', m.body ? 'call', 'deleted', m.deleted_at is not null)
+      from message m join "user" u on u.id = m.author_id where m.conversation_id = "conversation"."id" and m.id > "participant"."history_from"
+      and (m.thread_root_id is null or m.also_in_channel) order by m.id desc limit 1)`,
   }).from(participant).innerJoin(conversation, eq(conversation.id, participant.conversationId))
     .where(eq(participant.userId, me)).orderBy(desc(conversation.lastMessageAt));
   if (!rows.length) return [];
@@ -33,11 +39,11 @@ export async function listConversations(tx: Tx, me: string): Promise<Conv[]> {
     .from(participant).innerJoin(user, eq(user.id, participant.userId))
     .where(inArray(participant.conversationId, rows.map((r) => r.c.id))).orderBy(asc(user.name));
   const calls = await runningCalls(tx, rows.map((r) => r.c.id));
-  return rows.map(({ c, myRole, historyFrom, unread }) => {
+  return rows.map(({ c, myRole, historyFrom, unread, last }) => {
     const m = members.filter((x) => x.conversationId === c.id);
     const others = m.filter((x) => x.id !== me);
     const title = c.name ?? (c.kind === 'dm' ? others[0]?.name ?? '?' : others.map((x) => firstName(x.name)).join(', '));
-    return { id: c.id, kind: c.kind, name: c.name, description: c.description, title, myRole, historyFrom, unread, members: m, call: calls.find((x) => x.conversationId === c.id) ?? null };
+    return { id: c.id, kind: c.kind, name: c.name, description: c.description, title, myRole, historyFrom, unread, members: m, call: calls.find((x) => x.conversationId === c.id) ?? null, last };
   });
 }
 
