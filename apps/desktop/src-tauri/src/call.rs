@@ -348,6 +348,10 @@ mod imp {
                 cap.start_capture(None, move |res| match res {
                     Ok(frame) => {
                         let (w, h) = (frame.width(), frame.height());
+                        use crate::overlay_x11::{marker, PROBE};
+                        if PROBE.load(Ordering::SeqCst) == 1 && marker(frame.data(), frame.stride() as usize) {
+                            PROBE.store(2, Ordering::SeqCst);
+                        }
                         let mut buf = I420Buffer::new(w as u32, h as u32);
                         let (sy, su, sv) = buf.strides();
                         let (y, u, v) = buf.data_mut();

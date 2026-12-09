@@ -3,16 +3,19 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod call;
+#[cfg(target_os = "linux")]
+mod overlay_x11;
 
 use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Manager, Url, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, Url, Webview, WebviewWindow};
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_updater::UpdaterExt;
 
 /// Latest strokes for the overlay window, with a counter so it only redraws on change,
 /// and the shared frame size the window was placed for.
 #[derive(Default)]
+#[cfg_attr(target_os = "linux", allow(dead_code))] // Linux: overlay_x11
 struct Strokes(Mutex<(u64, serde_json::Value)>, Mutex<Option<(u32, u32)>>);
 
 /// The local connect page. Its origin differs per platform.
@@ -45,32 +48,46 @@ fn open_links(app: &AppHandle, args: impl IntoIterator<Item = String>) {
 
 /// Called by the web client while I share my screen: strokes = null closes the overlay.
 /// screen = size of the shared frame: the overlay goes on the monitor of that size.
-/// ponytail: matched by size; of several equal monitors it takes one without PieCard on it.
-/// A shared window matches none, so the overlay falls back to the primary/app monitor and is misaligned.
 /// Returns whether the strokes end up in my own capture (Linux has no content protection), so the page does not draw them twice.
 #[tauri::command]
 fn overlay(app: AppHandle, webview: Webview, state: tauri::State<Strokes>, strokes: Option<serde_json::Value>, screen: Option<(u32, u32)>) -> tauri::Result<bool> {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = (app, state);
+        overlay_x11::update(&webview, strokes, screen)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        overlay_window(app, webview, state, strokes, screen)?;
+        Ok(false)
+    }
+}
+
+/// Windows/macOS: a transparent always-on-top window, kept out of my capture.
+/// ponytail: on the monitor of the shared size (the first of several), else the primary one; a shared window misaligns it.
+#[cfg(not(target_os = "linux"))]
+fn overlay_window(app: AppHandle, webview: Webview, state: tauri::State<Strokes>, strokes: Option<serde_json::Value>, screen: Option<(u32, u32)>) -> tauri::Result<()> {
     let existing = app.get_webview_window("overlay");
     let Some(strokes) = strokes else {
         *state.1.lock().unwrap() = None;
         if let Some(w) = existing {
             w.close()?;
         }
-        return Ok(false);
+        return Ok(());
     };
     {
         let mut s = state.0.lock().unwrap();
         *s = (s.0 + 1, strokes);
     }
     let w = match existing {
-        Some(_) if *state.1.lock().unwrap() == screen => return Ok(cfg!(target_os = "linux") && fits(&webview.window(), screen)?),
+        Some(_) if *state.1.lock().unwrap() == screen => return Ok(()),
         Some(w) => w,
         None => {
             let mut url = webview.url()?;
             url.set_path("/overlay");
             url.set_query(None);
             url.set_fragment(None);
-            let w = WebviewWindowBuilder::new(&app, "overlay", WebviewUrl::External(url))
+            let w = tauri::WebviewWindowBuilder::new(&app, "overlay", tauri::WebviewUrl::External(url))
                 .title("PieCard Markierungen")
                 .transparent(true)
                 .decorations(false)
@@ -79,7 +96,7 @@ fn overlay(app: AppHandle, webview: Webview, state: tauri::State<Strokes>, strok
                 .skip_taskbar(true)
                 .focused(false)
                 .resizable(false)
-                // Keeps the strokes out of my own capture (Windows/macOS), so viewers do not see them twice.
+                // Keeps the strokes out of my own capture, so viewers do not see them twice.
                 .content_protected(true)
                 .build()?;
             w.set_ignore_cursor_events(true)?;
@@ -87,41 +104,13 @@ fn overlay(app: AppHandle, webview: Webview, state: tauri::State<Strokes>, strok
         }
     };
     *state.1.lock().unwrap() = screen;
-    place(&w, &webview.window(), screen)?;
-    Ok(cfg!(target_os = "linux") && fits(&webview.window(), screen)?)
-}
-
-/// Some monitor has the shared frame's size: the overlay covers exactly what I share.
-fn fits(app_win: &tauri::Window, screen: Option<(u32, u32)>) -> tauri::Result<bool> {
-    Ok(app_win.available_monitors()?.iter().any(|m| screen == Some((m.size().width, m.size().height))))
-}
-
-/// Covers the monitor whose size is the shared frame's, else the primary one, else the app's.
-fn place(w: &WebviewWindow, app_win: &tauri::Window, screen: Option<(u32, u32)>) -> tauri::Result<()> {
-    let all = app_win.available_monitors()?;
-    let cur = app_win.current_monitor()?.map(|m| *m.position());
-    let fits: Vec<usize> = (0..all.len()).filter(|&i| screen == Some((all[i].size().width, all[i].size().height))).collect();
-    let by_pos = |p: Option<tauri::PhysicalPosition<i32>>| p.and_then(|p| all.iter().position(|m| *m.position() == p));
-    // Wayland does not report a primary monitor.
-    let Some(i) = fits.iter().copied().find(|&i| Some(*all[i].position()) != cur).or(fits.first().copied())
-        .or_else(|| by_pos(app_win.primary_monitor().ok().flatten().map(|m| *m.position())))
-        .or_else(|| by_pos(cur))
-    else {
-        return w.set_fullscreen(true);
-    };
-    let m = &all[i];
-    w.set_position(*m.position())?;
-    w.set_size(*m.size())?;
-    // Wayland ignores positions: GTK puts a fullscreen window on the given monitor (GDK numbers them like available_monitors).
-    #[cfg(target_os = "linux")]
-    {
-        let w2 = w.clone();
-        w.run_on_main_thread(move || {
-            use gtk::prelude::{GtkWindowExt, WidgetExt};
-            if let Ok(g) = w2.gtk_window() {
-                if let Some(s) = WidgetExt::screen(&g) { g.fullscreen_on_monitor(&s, i as i32); }
-            }
-        })?;
+    let win = webview.window();
+    let all = win.available_monitors()?;
+    let m = all.iter().find(|m| screen == Some((m.size().width, m.size().height))).cloned()
+        .or(win.primary_monitor()?).or(win.current_monitor()?);
+    match m {
+        Some(m) => { w.set_position(*m.position())?; w.set_size(*m.size())?; }
+        None => w.set_fullscreen(true)?,
     }
     Ok(())
 }
@@ -177,6 +166,12 @@ async fn try_update(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    if let [_, flag, url] = &std::env::args().collect::<Vec<_>>()[..] {
+        if flag == "--overlay" {
+            return overlay_x11::child(url);
+        }
+    }
     #[allow(deprecated)] // same provider the updater plugin installs
     let _ = rustls::crypto::ring::default_provider().install_default();
     tauri::Builder::default()
