@@ -47,22 +47,23 @@ fn open_links(app: &AppHandle, args: impl IntoIterator<Item = String>) {
 /// screen = size of the shared frame: the overlay goes on the monitor of that size.
 /// ponytail: matched by size; of several equal monitors it takes one without PieCard on it.
 /// A shared window matches none, so the overlay falls back to the primary/app monitor and is misaligned.
+/// Returns whether the strokes end up in my own capture (Linux has no content protection), so the page does not draw them twice.
 #[tauri::command]
-fn overlay(app: AppHandle, webview: Webview, state: tauri::State<Strokes>, strokes: Option<serde_json::Value>, screen: Option<(u32, u32)>) -> tauri::Result<()> {
+fn overlay(app: AppHandle, webview: Webview, state: tauri::State<Strokes>, strokes: Option<serde_json::Value>, screen: Option<(u32, u32)>) -> tauri::Result<bool> {
     let existing = app.get_webview_window("overlay");
     let Some(strokes) = strokes else {
         *state.1.lock().unwrap() = None;
         if let Some(w) = existing {
             w.close()?;
         }
-        return Ok(());
+        return Ok(false);
     };
     {
         let mut s = state.0.lock().unwrap();
         *s = (s.0 + 1, strokes);
     }
     let w = match existing {
-        Some(_) if *state.1.lock().unwrap() == screen => return Ok(()),
+        Some(_) if *state.1.lock().unwrap() == screen => return Ok(cfg!(target_os = "linux") && fits(&webview.window(), screen)?),
         Some(w) => w,
         None => {
             let mut url = webview.url()?;
@@ -86,7 +87,13 @@ fn overlay(app: AppHandle, webview: Webview, state: tauri::State<Strokes>, strok
         }
     };
     *state.1.lock().unwrap() = screen;
-    place(&w, &webview.window(), screen)
+    place(&w, &webview.window(), screen)?;
+    Ok(cfg!(target_os = "linux") && fits(&webview.window(), screen)?)
+}
+
+/// Some monitor has the shared frame's size: the overlay covers exactly what I share.
+fn fits(app_win: &tauri::Window, screen: Option<(u32, u32)>) -> tauri::Result<bool> {
+    Ok(app_win.available_monitors()?.iter().any(|m| screen == Some((m.size().width, m.size().height))))
 }
 
 /// Covers the monitor whose size is the shared frame's, else the primary one, else the app's.

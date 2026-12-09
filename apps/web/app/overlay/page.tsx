@@ -25,7 +25,7 @@ export default function Overlay() {
     return () => { clearInterval(iv); removeEventListener('resize', draw); };
   }, []);
   return <>
-    <style>{'html,body{background:transparent!important;overflow:hidden}'}</style>
+    <style>{'html,body{background:transparent!important;overflow:hidden}:root{color-scheme:normal!important}'}</style>
     <canvas ref={canvas} style={{ position: 'fixed', inset: 0, width: '100vw', height: '100vh', pointerEvents: 'none' }} />
   </>;
 }

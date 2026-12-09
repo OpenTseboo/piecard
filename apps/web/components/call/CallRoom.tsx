@@ -226,7 +226,7 @@ export function CallRoom({ info, me, title, kind, video, chat }: {
               <div className="stage-video">
                 <TrackVideo track={share.track!} onEl={setScreenEl} contain />
                 <Annotations wire={wire!} shareKey={share.trackSid} video={screenEl} drawing={draw}
-                  canClear={info.moderator || sharer.identity === me.id} sharerId={sharer.identity} conversationId={info.conversationId} />
+                  canClear={info.moderator || sharer.identity === me.id} sharerId={sharer.identity} conversationId={info.conversationId} baked={sharer.attributes.overlay === '1'} />
               </div>
             </section>
             <div className="tiles side">{people.map(tile)}</div>

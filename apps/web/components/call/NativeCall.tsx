@@ -228,7 +228,7 @@ export function NativeCall({ info, me, title, kind, chat }: {
               <div className="stage-video">
                 <FrameView sid={sharer.screen} onEl={setScreenEl} contain />
                 <Annotations wire={wire} shareKey={sharer.screen} video={screenEl} drawing={draw}
-                  canClear={info.moderator || sharer.identity === me.id} sharerId={sharer.identity} conversationId={info.conversationId} />
+                  canClear={info.moderator || sharer.identity === me.id} sharerId={sharer.identity} conversationId={info.conversationId} baked={sharer.attributes.overlay === '1'} />
               </div>
             </section>
             <div className="tiles side">{people.map(tile)}</div>

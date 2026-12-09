@@ -44,8 +44,9 @@ type Media = HTMLVideoElement | HTMLCanvasElement;
 const size = (m: Media) => m instanceof HTMLVideoElement ? [m.videoWidth, m.videoHeight] : [m.width, m.height];
 
 // Overlay over the shared screen: strokes for everyone, the toolbar and pointer input only in draw mode.
-export function Annotations({ wire, shareKey, video, drawing, canClear, sharerId, conversationId }: {
-  wire: Wire; shareKey: string; video: Media | null; drawing: boolean; canClear: boolean; sharerId: string; conversationId: string;
+// baked: the sharer's capture already shows the strokes (Linux app overlay), so only the stroke I am drawing is drawn here.
+export function Annotations({ wire, shareKey, video, drawing, canClear, sharerId, conversationId, baked }: {
+  wire: Wire; shareKey: string; video: Media | null; drawing: boolean; canClear: boolean; sharerId: string; conversationId: string; baked: boolean;
 }) {
   const t = useT();
   const me = { identity: wire.me };
@@ -70,7 +71,14 @@ export function Annotations({ wire, shareKey, video, drawing, canClear, sharerId
 
   // Desktop app: the sharer also sees the strokes on the real screen (overlay window, apps/desktop).
   // The shared frame size tells the app which monitor I share.
-  useEffect(() => { if (me.identity === sharerId) desktop('overlay', { strokes, screen: video && box.w ? size(video) : null }); }, [strokes, sharerId, me.identity, video, box]);
+  // The app answers whether my capture shows the overlay; others then skip drawing the strokes a second time.
+  const bakedSent = useRef(false);
+  useEffect(() => {
+    if (me.identity !== sharerId) return;
+    desktop('overlay', { strokes, screen: video && box.w ? size(video) : null }).then((b) => {
+      if (!!b !== bakedSent.current) { bakedSent.current = !!b; wire.setAttrs({ overlay: b ? '1' : '' }); }
+    });
+  }, [strokes, sharerId, me.identity, video, box]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Laser strokes: redraw while they fade, drop them once gone.
   const [, tick] = useState(0);
@@ -80,7 +88,7 @@ export function Annotations({ wire, shareKey, video, drawing, canClear, sharerId
     const iv = setInterval(() => { tick((n) => n + 1); setStrokes((s) => { const f = fresh(s); return f.length === s.length ? s : f; }); }, 50);
     return () => clearInterval(iv);
   }, [lasers]);
-  useEffect(() => () => { desktop('overlay', { strokes: null }); }, []);
+  useEffect(() => () => { desktop('overlay', { strokes: null }); if (bakedSent.current) wire.setAttrs({ overlay: '' }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Remote events, cursors, and the snapshot for late joiners (sent by the sharer).
   useEffect(() => {
@@ -123,7 +131,7 @@ export function Annotations({ wire, shareKey, video, drawing, canClear, sharerId
     const id = requestAnimationFrame(() => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, box.w, box.h);
-      render(ctx, strokes, box.w, box.h);
+      render(ctx, baked ? strokes.filter((s) => s.id === live.current?.id) : strokes, box.w, box.h);
     });
     return () => cancelAnimationFrame(id);
   }); // every render: laser strokes fade over time
