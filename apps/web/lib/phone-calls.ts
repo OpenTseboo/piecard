@@ -1,0 +1,143 @@
+// Incoming phone calls. Asterisk asks /api/sip/incoming, PieCard rings, and the provider only gets an answer when a
+// human takes the call here (answer -> AMI redirect into the LiveKit room). State lives in phone_call.status.
+import { timingSafeEqual } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres from 'postgres';
+import { ami } from './ami.ts';
+import { findContact } from './phone.ts';
+import type { PhoneCallDto, PhoneCallStatus } from './phone-types.ts';
+import { phoneCall, phoneContact, sipAccount, user, workspace } from './schema.ts';
+
+export type PhoneRow = typeof phoneCall.$inferSelect;
+type Contact = { id: string; name: string; company: string | null; tone: string | null; ringThrough: boolean };
+type Change = Partial<Pick<PhoneRow, 'status' | 'answeredAt' | 'endedAt'>>;
+
+export type Deps = {
+  ami: typeof ami;
+  publish(workspaceId: string, userIds: string[], event: any): Promise<void>;
+  isOnline(workspaceId: string, userId: string): Promise<boolean>;
+  createRoom(name: string): Promise<unknown>;
+  deleteRoom(name: string): Promise<unknown>;
+  token(workspaceId: string, userId: string, id: string): Promise<{ url: string; token: string }>;
+  store: {
+    account(accountId: string): Promise<{ workspaceId: string; userId: string; phone: boolean } | undefined>;
+    profile(workspaceId: string, userId: string, remote: string): Promise<{ contact: Contact | null; allDevices: boolean }>;
+    insert(v: { workspaceId: string; userId: string; direction: 'in'; remote: string; contactId: string | null; status: 'ringing'; channel: string }): Promise<PhoneRow>;
+    get(workspaceId: string, id: string): Promise<PhoneRow | undefined>;
+    byChannel(chan: string): Promise<PhoneRow | undefined>;
+    /** Atomic: only changes the row while it still has status `from` (and belongs to userId, if given). */
+    transition(workspaceId: string, id: string, from: PhoneCallStatus, set: Change, userId?: string): Promise<PhoneRow | undefined>;
+  };
+};
+
+const owner = async <T>(fn: (q: ReturnType<typeof drizzle>) => Promise<T>) => {
+  const sql = postgres(process.env.DATABASE_OWNER_URL!, { max: 1 });
+  try { return await fn(drizzle(sql, { casing: 'snake_case' })); } finally { await sql.end(); }
+};
+
+async function realDeps(): Promise<Deps> {
+  const [{ withTenant }, calls, redis] = await Promise.all([import('./db'), import('./calls'), import('./redis')]);
+  return {
+    ami, publish: redis.publish, isOnline: redis.isOnline,
+    // ponytail: no E2EE for phone rooms, the call leaves PieCard anyway
+    createRoom: (name) => calls.roomService().createRoom({ name, maxParticipants: 2, emptyTimeout: 60, departureTimeout: 20 }),
+    deleteRoom: (name) => calls.roomService().deleteRoom(name),
+    token: async (workspaceId, userId, id) => {
+      const [me] = await withTenant(workspaceId, (tx) => tx.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, userId)));
+      return { url: process.env.LIVEKIT_PUBLIC_URL!, token: await calls.roomToken({ workspaceId, id }, me, false) };
+    },
+    store: {
+      account: (id) => owner(async (q) => (await q.select({ workspaceId: sipAccount.workspaceId, userId: sipAccount.userId, phone: workspace.phone })
+        .from(sipAccount).innerJoin(workspace, eq(workspace.id, sipAccount.workspaceId)).where(eq(sipAccount.id, id)))[0]),
+      profile: (w, u, remote) => withTenant(w, async (tx) => {
+        const contacts = await tx.select().from(phoneContact).where(eq(phoneContact.userId, u));
+        const c = findContact(contacts, remote);
+        const [me] = await tx.select({ sounds: user.sounds }).from(user).where(eq(user.id, u));
+        return { contact: c ? { id: c.id, name: c.name, company: c.company, tone: c.tone, ringThrough: c.ringThrough } : null, allDevices: me?.sounds.phoneAllDevices !== false };
+      }),
+      insert: (v) => withTenant(v.workspaceId, async (tx) => (await tx.insert(phoneCall).values(v).returning())[0]),
+      get: (w, id) => withTenant(w, async (tx) => (await tx.select().from(phoneCall).where(eq(phoneCall.id, id)))[0]),
+      byChannel: (chan) => owner(async (q) => (await q.select().from(phoneCall).where(eq(phoneCall.channel, chan)))[0]),
+      transition: (w, id, from, set, userId) => withTenant(w, async (tx) =>
+        (await tx.update(phoneCall).set(set).where(and(eq(phoneCall.id, id), eq(phoneCall.status, from), userId ? eq(phoneCall.userId, userId) : undefined)).returning())[0]),
+    },
+  };
+}
+
+const roomOf = (c: { workspaceId: string; id: string }) => `${c.workspaceId}.${c.id}`; // = lib/calls.ts roomName
+const dto = (r: PhoneRow): PhoneCallDto => ({
+  id: r.id, direction: r.direction, remote: r.remote, status: r.status, startedAt: r.startedAt.toISOString(),
+  answeredAt: r.answeredAt?.toISOString() ?? null, endedAt: r.endedAt?.toISOString() ?? null, contactId: r.contactId,
+});
+const stopRing = (d: Deps, r: PhoneRow) => d.publish(r.workspaceId, [r.userId], { type: 'phoneRingStop', id: r.id });
+
+export function hookAuthorized(req: Request): boolean {
+  const want = process.env.SIP_HOOK_SECRET;
+  const got = req.headers.get('x-pc-secret') ?? '';
+  return !!want && got.length === want.length && timingSafeEqual(Buffer.from(got), Buffer.from(want));
+}
+
+export async function incoming(p: { account: string; from: string; chan: string }, d?: Deps): Promise<'ring' | 'busy'> {
+  d ??= await realDeps();
+  const acc = await d.store.account(p.account);
+  if (!acc?.phone) return 'busy';
+  const { contact, allDevices } = await d.store.profile(acc.workspaceId, acc.userId, p.from);
+  const row = await d.store.insert({ workspaceId: acc.workspaceId, userId: acc.userId, direction: 'in', remote: p.from, contactId: contact?.id ?? null, status: 'ringing', channel: p.chan });
+  if (!(await d.isOnline(acc.workspaceId, acc.userId))) {
+    await d.store.transition(row.workspaceId, row.id, 'ringing', { status: 'missed', endedAt: new Date() });
+    return 'busy';
+  }
+  await d.createRoom(roomOf(row));
+  await d.publish(row.workspaceId, [row.userId], { type: 'phoneRing', call: dto(row), contact, ...(allDevices ? {} : { onlyLast: true }) });
+  return 'ring';
+}
+
+export async function answer(workspaceId: string, userId: string, id: string, d?: Deps): Promise<{ url: string; token: string } | 'taken' | 'gone'> {
+  d ??= await realDeps();
+  const row = await d.store.transition(workspaceId, id, 'ringing', { status: 'answered', answeredAt: new Date() }, userId);
+  if (!row) {
+    const was = await d.store.get(workspaceId, id);
+    return was?.userId === userId && was.status === 'answered' ? 'taken' : 'gone';
+  }
+  try {
+    await d.ami({ Action: 'Setvar', Channel: row.channel!, Variable: 'PC_ROOM', Value: roomOf(row) });
+    await d.ami({ Action: 'Redirect', Channel: row.channel!, Context: 'to-livekit', Exten: 's', Priority: '1' });
+  } catch (e) {
+    await d.store.transition(workspaceId, id, 'answered', { status: 'failed', endedAt: new Date() });
+    await stopRing(d, row);
+    throw e;
+  }
+  await stopRing(d, row);
+  return d.token(workspaceId, userId, id);
+}
+
+// Declining on one device ends the call for all (always the same person); Asterisk hangs up with "busy".
+export async function decline(workspaceId: string, userId: string, id: string, d?: Deps): Promise<void> {
+  d ??= await realDeps();
+  const row = await d.store.transition(workspaceId, id, 'ringing', { status: 'declined', endedAt: new Date() }, userId);
+  if (!row) return;
+  await d.ami({ Action: 'Hangup', Channel: row.channel!, Cause: '17' }).catch(() => {}); // channel may be gone already
+  await stopRing(d, row);
+}
+
+// Asterisk hangup hook (both dialplan contexts). Idempotent.
+export async function ended(chan: string, _cause: number, d?: Deps): Promise<void> {
+  d ??= await realDeps();
+  const row = await d.store.byChannel(chan);
+  if (!row) return;
+  const now = new Date();
+  if (await d.store.transition(row.workspaceId, row.id, 'ringing', { status: 'missed', endedAt: now })) await stopRing(d, row);
+  else if (await d.store.transition(row.workspaceId, row.id, 'answered', { status: 'ended', endedAt: now })) await d.deleteRoom(roomOf(row)).catch(() => {});
+}
+
+// LiveKit webhook. false: not a phone call (normal call room).
+export async function syncPhone(workspaceId: string, id: string, event: 'participant_left' | 'room_finished', identity?: string, d?: Deps): Promise<boolean> {
+  d ??= await realDeps();
+  const row = await d.store.get(workspaceId, id);
+  if (!row) return false;
+  if (event === 'room_finished' || identity?.startsWith('sip_') || identity === row.userId) {
+    if (await d.store.transition(workspaceId, id, 'answered', { status: 'ended', endedAt: new Date() })) await d.deleteRoom(roomOf(row)).catch(() => {});
+  }
+  return true;
+}
