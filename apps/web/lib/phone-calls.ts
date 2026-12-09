@@ -3,9 +3,10 @@
 import { timingSafeEqual } from 'node:crypto';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
+import { SipClient } from 'livekit-server-sdk';
 import postgres from 'postgres';
 import { ami } from './ami.ts';
-import { findContact, normalizeNumber } from './phone.ts';
+import { blockedDestination, findContact, normalizeNumber } from './phone.ts';
 import type { PhoneCallDto, PhoneCallStatus } from './phone-types.ts';
 import { phoneCall, phoneContact, sipAccount, user, workspace } from './schema.ts';
 
@@ -19,11 +20,17 @@ export type Deps = {
   isOnline(workspaceId: string, userId: string): Promise<boolean>;
   createRoom(name: string): Promise<unknown>;
   deleteRoom(name: string): Promise<unknown>;
+  rateLimited(key: string, max: number, windowSec: number): Promise<boolean>;
+  /** Resolves when the callee picks up, rejects when not (no answer, busy, error). */
+  sipDial(e164: string, room: string, account: { id: string; clir: boolean }): Promise<void>;
   token(workspaceId: string, userId: string, id: string): Promise<{ url: string; token: string }>;
   store: {
     account(accountId: string): Promise<{ workspaceId: string; userId: string; phone: boolean } | undefined>;
     profile(workspaceId: string, userId: string, remote: string): Promise<{ contact: Contact | null; allDevices: boolean }>;
-    insert(v: { workspaceId: string; userId: string; direction: 'in'; remote: string; contactId: string | null; status: 'ringing'; channel: string }): Promise<PhoneRow>;
+    outAccount(workspaceId: string, userId: string): Promise<{ id: string; clir: boolean; allowPremium: boolean } | undefined>;
+    /** Calls of the user that are ringing or running. */
+    activeCount(workspaceId: string, userId: string): Promise<number>;
+    insert(v: { workspaceId: string; userId: string; direction: 'in' | 'out'; remote: string; contactId?: string | null; status: 'ringing'; channel?: string }): Promise<PhoneRow>;
     get(workspaceId: string, id: string): Promise<PhoneRow | undefined>;
     byChannel(chan: string): Promise<PhoneRow | undefined>;
     /** Atomic: only changes the row while it still has status `from` (and belongs to userId, if given). */
@@ -36,6 +43,9 @@ const owner = async <T>(fn: (q: ReturnType<typeof drizzle>) => Promise<T>) => {
   try { return await fn(drizzle(sql, { casing: 'snake_case' })); } finally { await sql.end(); }
 };
 
+let outTrunk: string | undefined; // ponytail: cached per process; restart after recreating the trunk
+const sipClient = () => new SipClient(process.env.LIVEKIT_URL!, process.env.LIVEKIT_API_KEY!, process.env.LIVEKIT_API_SECRET!);
+
 async function realDeps(): Promise<Deps> {
   const [{ withTenant }, calls, redis] = await Promise.all([import('./db'), import('./calls'), import('./redis')]);
   return {
@@ -43,11 +53,25 @@ async function realDeps(): Promise<Deps> {
     // ponytail: no E2EE for phone rooms, the call leaves PieCard anyway
     createRoom: (name) => calls.roomService().createRoom({ name, maxParticipants: 2, emptyTimeout: 60, departureTimeout: 20 }),
     deleteRoom: (name) => calls.roomService().deleteRoom(name),
+    rateLimited: redis.rateLimited,
+    sipDial: async (e164, room, account) => {
+      // createSipParticipant wants the trunk's id, not its name
+      outTrunk ??= (await sipClient().listSipOutboundTrunk()).find((t) => t.name === 'piecard-out')?.sipTrunkId;
+      if (!outTrunk) throw new Error('outbound trunk piecard-out missing');
+      await sipClient().createSipParticipant(outTrunk, e164, room, {
+        participantIdentity: 'sip_' + e164, ringingTimeout: 45, playDialtone: true, waitUntilAnswered: true,
+        headers: { 'X-PC-Account': account.id, ...(account.clir ? { 'X-PC-Clir': '1' } : {}) },
+      });
+    },
     token: async (workspaceId, userId, id) => {
       const [me] = await withTenant(workspaceId, (tx) => tx.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, userId)));
       return { url: process.env.LIVEKIT_PUBLIC_URL!, token: await calls.roomToken({ workspaceId, id }, me, false) };
     },
     store: {
+      outAccount: (w, u) => withTenant(w, async (tx) => (await tx.select({ id: sipAccount.id, clir: sipAccount.clir, allowPremium: sipAccount.allowPremium })
+        .from(sipAccount).where(eq(sipAccount.userId, u)))[0]),
+      activeCount: (w, u) => withTenant(w, async (tx) => (await tx.select({ id: phoneCall.id }).from(phoneCall)
+        .where(and(eq(phoneCall.userId, u), inArray(phoneCall.status, ['ringing', 'answered'])))).length),
       account: (id) => owner(async (q) => (await q.select({ workspaceId: sipAccount.workspaceId, userId: sipAccount.userId, phone: workspace.phone })
         .from(sipAccount).innerJoin(workspace, eq(workspace.id, sipAccount.workspaceId)).where(eq(sipAccount.id, id)))[0]),
       profile: (w, u, remote) => withTenant(w, async (tx) => {
@@ -140,7 +164,52 @@ export async function syncPhone(workspaceId: string, id: string, event: 'partici
   const row = await d.store.get(workspaceId, id);
   if (!row) return false;
   if (event === 'room_finished' || identity?.startsWith('sip_') || identity === row.userId) {
-    if (await d.store.transition(workspaceId, id, 'answered', { status: 'ended', endedAt: new Date() })) await d.deleteRoom(roomOf(row)).catch(() => {});
+    const now = new Date();
+    if (await d.store.transition(workspaceId, id, 'answered', { status: 'ended', endedAt: now })) await d.deleteRoom(roomOf(row)).catch(() => {});
+    // never connected (e.g. web restarted while it rang): do not leave it counting as active
+    else if (event === 'room_finished') await d.store.transition(workspaceId, id, 'ringing', { status: row.direction === 'out' ? 'failed' : 'missed', endedAt: now });
   }
   return true;
+}
+
+export type DialResult = { id: string; url: string; token: string } | { error: 'invalid' | 'blocked' | 'rate' | 'busy' | 'noAccount' };
+
+// Outgoing: the row and room exist at once, the call itself rings in the background and the client hears about failure by event.
+export async function dial(workspaceId: string, userId: string, raw: string, d?: Deps): Promise<DialResult> {
+  d ??= await realDeps();
+  const e164 = normalizeNumber(raw);
+  if (!e164) return { error: 'invalid' };
+  const acc = await d.store.outAccount(workspaceId, userId);
+  if (!acc) return { error: 'noAccount' };
+  if (blockedDestination(e164) && !acc.allowPremium) return { error: 'blocked' };
+  if (await d.rateLimited('phone:' + userId, 10, 60)) return { error: 'rate' };
+  if ((await d.store.activeCount(workspaceId, userId)) >= 2) return { error: 'busy' };
+  const row = await d.store.insert({ workspaceId, userId, direction: 'out', remote: e164, status: 'ringing' });
+  let t;
+  try {
+    await d.createRoom(roomOf(row));
+    t = await d.token(workspaceId, userId, row.id);
+  } catch (e) {
+    await d.store.transition(workspaceId, row.id, 'ringing', { status: 'failed', endedAt: new Date() });
+    throw e;
+  }
+  void d.sipDial(e164, roomOf(row), acc).then(
+    () => d.store.transition(workspaceId, row.id, 'ringing', { status: 'answered', answeredAt: new Date() }),
+    async () => {
+      const failed = await d.store.transition(workspaceId, row.id, 'ringing', { status: 'failed', endedAt: new Date() });
+      if (failed) await d.publish(workspaceId, [userId], { type: 'phoneCall', call: dto(failed) });
+      await d.deleteRoom(roomOf(row)).catch(() => {});
+    },
+  ).catch(() => {});
+  return { id: row.id, ...t };
+}
+
+export async function hangup(workspaceId: string, userId: string, id: string, d?: Deps): Promise<void> {
+  d ??= await realDeps();
+  const row = await d.store.get(workspaceId, id);
+  if (!row || row.userId !== userId || row.direction !== 'out') return;
+  await d.deleteRoom(roomOf(row)).catch(() => {});
+  const set = { endedAt: new Date() };
+  await d.store.transition(workspaceId, id, 'ringing', { ...set, status: 'failed' }, userId)
+    ?? await d.store.transition(workspaceId, id, 'answered', { ...set, status: 'ended' }, userId);
 }

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { answer, decline, ended, hookAuthorized, incoming, syncPhone, type Deps, type PhoneRow } from './phone-calls.ts';
+import { answer, decline, dial, hangup, ended, hookAuthorized, incoming, syncPhone, type Deps, type PhoneRow } from './phone-calls.ts';
 
-function setup(o: { online?: boolean; phone?: boolean; allDevices?: boolean } = {}) {
+function setup(o: { online?: boolean; phone?: boolean; allDevices?: boolean; premium?: boolean; clir?: boolean; sipFails?: boolean; sipHangs?: boolean; roomFails?: boolean } = {}) {
+  const sips: { number: string; room: string; account: { id: string; clir: boolean } }[] = [];
+  const hits: Record<string, number> = {};
   const rows: PhoneRow[] = [];
   const amis: Record<string, string>[] = [];
   const events: { to: string[]; event: any }[] = [];
@@ -11,10 +13,14 @@ function setup(o: { online?: boolean; phone?: boolean; allDevices?: boolean } = 
     ami: async (a) => { amis.push(a); return []; },
     publish: async (_w, to, event) => { events.push({ to, event }); },
     isOnline: async () => o.online ?? true,
-    createRoom: async (n) => { rooms.push('+' + n); },
+    createRoom: async (n) => { if (o.roomFails) throw new Error('lk down'); rooms.push('+' + n); },
     deleteRoom: async (n) => { rooms.push('-' + n); },
+    rateLimited: async (k, max) => (hits[k] = (hits[k] ?? 0) + 1) > max,
+    sipDial: async (number, room, account) => { sips.push({ number, room, account }); if (o.sipHangs) await new Promise(() => {}); if (o.sipFails) throw new Error('no answer'); },
     token: async () => ({ url: 'wss://lk', token: 'jwt' }),
     store: {
+      outAccount: async () => ({ id: 'acc', clir: o.clir ?? false, allowPremium: o.premium ?? false }),
+      activeCount: async () => rows.filter((r) => r.status === 'ringing' || r.status === 'answered').length,
       account: async (id) => (id === 'acc' ? { workspaceId: 'w', userId: 'u', phone: o.phone ?? true } : undefined),
       profile: async (_w, _u, remote) => ({ contact: remote === '+49221470' ? { id: 'c1', name: 'Erika', company: null, tone: null, ringThrough: false } : null, allDevices: o.allDevices ?? true }),
       insert: async (v) => { const r = { id: 'call' + rows.length, startedAt: new Date(), answeredAt: null, endedAt: null, ...v } as PhoneRow; rows.push(r); return r; },
@@ -26,7 +32,7 @@ function setup(o: { online?: boolean; phone?: boolean; allDevices?: boolean } = 
       },
     },
   };
-  return { deps, rows, amis, events, rooms };
+  return { deps, rows, amis, events, rooms, sips };
 }
 const p = { account: 'acc', from: '+49221470', chan: 'PJSIP/x-1' };
 
@@ -141,4 +147,85 @@ test('caller number is normalised for contact match and history', async () => {
   const t = setup();
   await incoming({ ...p, from: 'anonymous' }, t.deps);
   assert.equal(t.rows[0].remote, 'anonymous');
+});
+
+const flush = () => new Promise((r) => setImmediate(r));
+
+test('dial rejects premium', async () => {
+  const t = setup();
+  assert.deepEqual(await dial('w', 'u', '+499001234567', t.deps), { error: 'blocked' });
+  assert.equal(t.sips.length, 0);
+  assert.equal(t.rows.length, 0);
+});
+
+test('dial allows premium when enabled', async () => {
+  const t = setup({ premium: true });
+  assert.ok('token' in (await dial('w', 'u', '+499001234567', t.deps)));
+  await flush();
+  assert.equal(t.sips[0].number, '+499001234567');
+});
+
+test('dial rejects garbage', async () => {
+  assert.deepEqual(await dial('w', 'u', 'abc', setup().deps), { error: 'invalid' });
+});
+
+test('dial rate limited', async () => {
+  const t = setup();
+  for (let i = 0; i < 10; i++) await dial('w', 'u', '+49221470', t.deps);
+  assert.deepEqual(await dial('w', 'u', '+49221470', t.deps), { error: 'rate' });
+});
+
+test('dial busy with two calls running', async () => {
+  const t = setup();
+  await dial('w', 'u', '+49221470', t.deps);
+  await dial('w', 'u', '+49221471', t.deps);
+  assert.deepEqual(await dial('w', 'u', '+49221472', t.deps), { error: 'busy' });
+});
+
+test('dial creates sip participant with account header', async () => {
+  const t = setup({ clir: true });
+  const r = await dial('w', 'u', '0221470', t.deps);
+  assert.deepEqual(r, { id: 'call0', url: 'wss://lk', token: 'jwt' });
+  assert.equal(t.rows[0].direction, 'out');
+  assert.equal(t.rows[0].remote, '+49221470');
+  assert.deepEqual(t.rooms, ['+w.call0']);
+  await flush();
+  assert.equal(t.sips.length, 1);
+  assert.deepEqual([t.sips[0].number, t.sips[0].room, t.sips[0].account.id, t.sips[0].account.clir], ['+49221470', 'w.call0', 'acc', true]);
+  assert.equal(t.rows[0].status, 'answered');
+});
+
+test('failed dial marks failed', async () => {
+  const t = setup({ sipFails: true });
+  await dial('w', 'u', '+49221470', t.deps);
+  await flush();
+  assert.equal(t.rows[0].status, 'failed');
+  assert.equal(t.events.at(-1)!.event.type, 'phoneCall');
+  assert.equal(t.events.at(-1)!.event.call.status, 'failed');
+});
+
+test('hangup ends answered call, fails one that never connected', async () => {
+  const ringing = setup({ sipHangs: true });
+  await dial('w', 'u', '+49221470', ringing.deps);
+  await hangup('w', 'u', 'call0', ringing.deps);
+  assert.equal(ringing.rows[0].status, 'failed');
+  const t = setup();
+  await dial('w', 'u', '+49221470', t.deps);
+  await flush(); // answered
+  await hangup('w', 'u', 'call0', t.deps);
+  assert.equal(t.rows[0].status, 'ended');
+  assert.ok(t.rooms.includes('-w.call0'));
+});
+
+test('room_finished closes a ringing outgoing call as failed', async () => {
+  const t = setup({ sipHangs: true });
+  await dial('w', 'u', '+49221470', t.deps);
+  assert.equal(await syncPhone('w', 'call0', 'room_finished', undefined, t.deps), true);
+  assert.equal(t.rows[0].status, 'failed');
+});
+
+test('dial marks the row failed when the room cannot be created', async () => {
+  const t = setup({ roomFails: true });
+  await assert.rejects(dial('w', 'u', '+49221470', t.deps), /lk down/);
+  assert.equal(t.rows[0].status, 'failed');
 });
