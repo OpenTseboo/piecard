@@ -8,8 +8,16 @@ import { withTenant } from '@/lib/db';
 import type { Key } from '@/lib/i18n';
 import { getLocale, getT } from '@/lib/i18n-server';
 import { conversation, user } from '@/lib/schema';
+import { setPhoneWorkspace } from '@/app/(app)/phone';
+import { AutoForm } from '@/components/AutoForm';
+import { Group, Row, Switch } from '@/components/SettingsUi';
 import { accountAction, createAccount, editAccount, importCsv } from './actions';
 import { FixedMenus } from './FixedMenus';
+
+async function savePhone(form: FormData) {
+  'use server';
+  await setPhoneWorkspace(form.get('phone') === 'on');
+}
 
 type Sp = { q?: string; filter?: string; new?: string; edit?: string; msg?: string; email?: string; n?: string; skipped?: string };
 
@@ -170,6 +178,13 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
           </section>
         )}
       </div>
+      {process.env.PHONE_ENABLED === '1' && (
+        <AutoForm action={savePhone}>
+          <Group>
+            <Row label={t('phone.workspace')} hint={t('phone.workspaceHint')} htmlFor="phone"><Switch id="phone" name="phone" defaultChecked={ws.phone} /></Row>
+          </Group>
+        </AutoForm>
+      )}
     </main>
   );
 }

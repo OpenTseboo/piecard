@@ -12,7 +12,7 @@ export const tokenFor = (linkId: string) => linkToken(linkId, secret());
 export const linkUrl = (origin: string, linkId: string, room: string | null) =>
   `${origin}/j/${[slugify(room ?? ''), tokenFor(linkId)].filter(Boolean).join('-')}`;
 
-export const audit = (tx: Tx, workspaceId: string, actorId: string | null, action: 'link_created' | 'link_revoked' | 'guest_admitted', target: string) =>
+export const audit = (tx: Tx, workspaceId: string, actorId: string | null, action: typeof auditLog.$inferInsert['action'], target: string) =>
   tx.insert(auditLog).values({ workspaceId, actorId, action, target });
 
 // Signs a guest out everywhere: sessions gone, account disabled, no longer in the room.
