@@ -54,7 +54,7 @@ export function useUploads(conversationId: string) {
           start(u.localId, files[i], voice);
         });
       },
-      // ponytail: the server copy of a removed upload stays as an unbound row; cleanup job if storage matters.
+      // The server copy stays as an unbound row; lib/cleanup.ts removes it after 24 h.
       remove(localId: string) {
         live.current.get(localId)?.abort();
         live.current.delete(localId);

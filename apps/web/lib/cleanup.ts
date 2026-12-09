@@ -1,10 +1,11 @@
 // Hourly housekeeping, started from instrumentation.ts in every web process.
 // ponytail: setInterval in the web process instead of a job runner; all steps are idempotent, so several instances only repeat work.
-import { rm } from 'node:fs/promises';
+import { readdir, rm, rmdir, stat } from 'node:fs/promises';
+import path from 'node:path';
 import { and, eq, inArray, isNull, lt, notLike, sql } from 'drizzle-orm';
 import { db, withTenant } from './db';
-import { filePath } from './files';
-import { attachment, authToken, participant, user, workspace } from './schema';
+import { DIR, filePath } from './files';
+import { attachment, authToken, participant, ringtone, user, workspace } from './schema';
 
 const HOUR = 3600_000;
 export const FORMER_GUEST = 'Ehemaliger Gast'; // ponytail: stored as the name, so every view shows it without lookups; not translated
@@ -38,6 +39,29 @@ export async function cleanup(now = Date.now()) {
       if (process.env.TRANSCRIBE_URL && ws.transcripts) await (await import('./transcribe')).runTranscript(ws.id, a.id); // lazy: keeps next/* out of e2e
       else await withTenant(ws.id, (tx) => tx.update(attachment).set({ transcript: '' }).where(eq(attachment.id, a.id)));
     }
+  }
+  await sweepFiles(now);
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// Files on disk that no row points to (crash between write and insert, deleted workspace): gone after 24 h.
+// Only <uuid>/<uuid> entries are touched, so a misconfigured UPLOAD_DIR cannot lose foreign files.
+// ponytail: all keys of a workspace in one Set; page through the dir if a workspace holds millions of files.
+export async function sweepFiles(now = Date.now()) {
+  for (const ws of (await readdir(DIR).catch(() => [])).filter((d) => UUID.test(d))) {
+    const keys = await withTenant(ws, async (tx) => new Set([
+      ...(await tx.select({ k: attachment.storageKey }).from(attachment)),
+      ...(await tx.select({ k: ringtone.storageKey }).from(ringtone)),
+      ...(await tx.select({ k: user.avatarKey }).from(user)),
+    ].map((r) => r.k)));
+    for (const f of (await readdir(path.join(DIR, ws))).filter((n) => UUID.test(n))) {
+      const key = `${ws}/${f}`;
+      if (keys.has(key)) continue;
+      const s = await stat(filePath(key)).catch(() => null);
+      if (s?.isFile() && s.mtimeMs < now - 24 * HOUR) await rm(filePath(key), { force: true });
+    }
+    await rmdir(path.join(DIR, ws)).catch(() => {}); // only succeeds once empty (deleted workspace)
   }
 }
 

@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import postgres from 'postgres';
 import { login } from './login';
@@ -91,8 +93,23 @@ test('guest link: waiting room, admit, call, nothing left after the call', async
   await sql`insert into attachment (workspace_id, conversation_id, uploader_id, kind, storage_key, name, mime, size, created_at)
     select workspace_id, ${convId}, id, 'file', workspace_id || '/stale', 'stale.txt', 'text/plain', 1, now() - interval '25 hours'
     from "user" where email = 'arvid@m4.example'`;
+  // Files on disk: an old orphan and a deleted workspace's folder go; a fresh orphan and a file with a row stay
+  const { DIR } = await import('../lib/files');
+  const [{ ws }] = await sql`select id ws from workspace where tenant_domain = ${DOMAIN}`;
+  const gone = '00000000-0000-4000-8000-00000000dead';
+  const [oldOrphan, freshOrphan, kept, goneFile] = [`${ws}/${randomUUID()}`, `${ws}/${randomUUID()}`, `${ws}/${randomUUID()}`, `${gone}/${randomUUID()}`];
+  const old = new Date(Date.now() - 25 * 3600_000);
+  for (const k of [oldOrphan, freshOrphan, kept, goneFile]) {
+    mkdirSync(path.join(DIR, path.dirname(k)), { recursive: true });
+    writeFileSync(path.join(DIR, k), 'x');
+    if (k !== freshOrphan) utimesSync(path.join(DIR, k), old, old);
+  }
+  await sql`insert into attachment (workspace_id, conversation_id, uploader_id, kind, storage_key, name, mime, size)
+    select workspace_id, ${convId}, id, 'file', ${kept}, 'kept.txt', 'text/plain', 1 from "user" where email = 'arvid@m4.example'`;
   const { cleanup } = await import('../lib/cleanup');
   await cleanup();
+  expect([oldOrphan, freshOrphan, kept].map((k) => existsSync(path.join(DIR, k)))).toEqual([false, true, true]);
+  expect(existsSync(path.join(DIR, gone))).toBe(false);
   const [g] = await sql`select u.email, u.company, (select count(*)::int from participant p where p.user_id = u.id) n
     from "user" u where u.name = 'Ehemaliger Gast' and u.workspace_id = (select id from workspace where tenant_domain = ${DOMAIN})`;
   expect(g).toMatchObject({ company: null, n: 0 });

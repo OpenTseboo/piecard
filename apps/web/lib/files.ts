@@ -11,7 +11,7 @@ import type { Tx } from './db';
 import { attachment } from './schema.ts';
 
 // ponytail: local volume instead of S3; swap these three functions for an object store when needed.
-const DIR = path.resolve(/*turbopackIgnore: true*/ process.env.UPLOAD_DIR ?? './data/uploads');
+export const DIR = path.resolve(/*turbopackIgnore: true*/ process.env.UPLOAD_DIR ?? './data/uploads');
 export const MAX_SIZE = 100 * 1024 * 1024;
 export const filePath = (key: string) => path.join(/*turbopackIgnore: true*/ DIR, key);
 
