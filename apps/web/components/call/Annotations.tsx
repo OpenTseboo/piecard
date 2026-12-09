@@ -3,13 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 import { RoomEvent, type Participant, type Room } from 'livekit-client';
 import { sendMessage } from '@/app/(app)/actions';
 import { desktop } from '@/lib/desktop';
-import { apply, COLORS, contentBox, decode, encode, hits, render, type Color, type Ev, type Pt, type Stroke, type Tool } from '@/lib/annotations';
+import { apply, COLORS, contentBox, decode, encode, fresh, hits, render, type Color, type Ev, type Pt, type Stroke, type Tool } from '@/lib/annotations';
 import { useT } from '../I18n';
 import { Icon } from '../ui';
 
 type Cursor = { x: number; y: number; color: Color; name: string; guest: boolean; at: number };
 const TOOLS: [Tool, Parameters<typeof Icon>[0]['name']][] = [
-  ['pointer', 'pointer'], ['pen', 'pen'], ['highlighter', 'highlighter'], ['arrow', 'arrow'], ['rect', 'rect'], ['text', 'text'], ['eraser', 'eraser'],
+  ['pointer', 'pointer'], ['laser', 'laser'], ['pen', 'pen'], ['highlighter', 'highlighter'], ['arrow', 'arrow'], ['rect', 'rect'], ['text', 'text'], ['eraser', 'eraser'],
 ];
 const te = new TextEncoder(), td = new TextDecoder();
 
@@ -69,7 +69,17 @@ export function Annotations({ wire, shareKey, video, drawing, canClear, sharerId
   useEffect(() => setStrokes([]), [shareKey]); // a new share starts blank
 
   // Desktop app: the sharer also sees the strokes on the real screen (overlay window, apps/desktop).
-  useEffect(() => { if (me.identity === sharerId) desktop('overlay', { strokes }); }, [strokes, sharerId, me.identity]);
+  // The shared frame size tells the app which monitor I share.
+  useEffect(() => { if (me.identity === sharerId) desktop('overlay', { strokes, screen: video && box.w ? size(video) : null }); }, [strokes, sharerId, me.identity, video, box]);
+
+  // Laser strokes: redraw while they fade, drop them once gone.
+  const [, tick] = useState(0);
+  const lasers = strokes.some((s) => s.tool === 'laser');
+  useEffect(() => {
+    if (!lasers) return;
+    const iv = setInterval(() => { tick((n) => n + 1); setStrokes((s) => { const f = fresh(s); return f.length === s.length ? s : f; }); }, 50);
+    return () => clearInterval(iv);
+  }, [lasers]);
   useEffect(() => () => { desktop('overlay', { strokes: null }); }, []);
 
   // Remote events, cursors, and the snapshot for late joiners (sent by the sharer).
@@ -85,7 +95,7 @@ export function Annotations({ wire, shareKey, video, drawing, canClear, sharerId
         } catch { /* ignore */ }
       }
     };
-    const onJoin = (id: string) => { if (me.identity === sharerId) send({ t: 'snap', strokes: mine.current }, [id]); };
+    const onJoin = (id: string) => { if (me.identity === sharerId) send({ t: 'snap', strokes: mine.current.filter((s) => s.tool !== 'laser') }, [id]); };
     const offData = wire.onData(onData), offJoin = wire.onJoin(onJoin);
     const sweep = setInterval(() => setCursors((m) => Object.fromEntries(Object.entries(m).filter(([, c]) => Date.now() - c.at < 3000))), 1000);
     return () => { offData(); offJoin(); clearInterval(sweep); };
@@ -116,7 +126,7 @@ export function Annotations({ wire, shareKey, video, drawing, canClear, sharerId
       render(ctx, strokes, box.w, box.h);
     });
     return () => cancelAnimationFrame(id);
-  }, [strokes, box]);
+  }); // every render: laser strokes fade over time
 
   // Pen points go out every 40 ms while drawing, so others see the stroke grow.
   useEffect(() => {
@@ -175,7 +185,7 @@ export function Annotations({ wire, shareKey, video, drawing, canClear, sharerId
     if (text?.value.trim()) local({ t: 'add', s: { id: crypto.randomUUID(), author: me.identity, tool: 'text', color, pts: [text.at], text: text.value.trim().slice(0, 200) } });
     setText(null);
   };
-  const undo = () => { const last = [...strokes].reverse().find((s) => s.author === me.identity); if (last) local({ t: 'del', id: last.id }); };
+  const undo = () => { const last = [...strokes].reverse().find((s) => s.author === me.identity && s.tool !== 'laser'); if (last) local({ t: 'del', id: last.id }); };
 
   async function save() {
     const [vw, vh] = video ? size(video) : [0, 0];

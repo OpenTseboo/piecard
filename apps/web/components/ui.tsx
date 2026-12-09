@@ -35,6 +35,7 @@ const paths = {
   text: <path d="M5 6V4h14v2M12 4v16M9 20h6" />,
   eraser: <><path d="M8 20h12M4.5 14.5l9-9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L11 18H8z" /></>,
   pointer: <path d="M5 3l14 7-6 2-2 6z" />,
+  laser: <><circle cx="17" cy="7" r="2.5" /><path d="M4 20l9.5-9.5M17 2v1.5M22 7h-1.5M20.5 3.5l-1 1" /></>,
   undo: <><path d="M9 14L4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></>,
   hand: <path d="M8 13V5a1.5 1.5 0 0 1 3 0v6M11 10V4a1.5 1.5 0 0 1 3 0v6M14 10V5.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7 6 6 0 0 1-5-3l-2.5-4.5a1.5 1.5 0 0 1 2.6-1.5L8 14" />,
   userPlus: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6" /></>,

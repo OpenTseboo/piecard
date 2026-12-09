@@ -3215,6 +3215,7 @@ name = "piecard-desktop"
 version = "1.0.4"
 dependencies = [
  "futures-util",
+ "gtk",
  "jpeg-encoder",
  "livekit",
  "rustls",

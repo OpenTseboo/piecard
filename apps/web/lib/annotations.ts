@@ -1,11 +1,15 @@
 // Drawings on a shared screen. Coordinates are 0–1 relative to the shared surface, so they fit any size.
 // Events travel over the LiveKit data channel (E2EE-encrypted by LiveKit); every client applies them with apply().
 
-export type Tool = 'pointer' | 'pen' | 'highlighter' | 'arrow' | 'rect' | 'text' | 'eraser';
+export type Tool = 'pointer' | 'laser' | 'pen' | 'highlighter' | 'arrow' | 'rect' | 'text' | 'eraser';
 export type Color = 'red' | 'yellow' | 'green' | 'blue';
 export const COLORS: Record<Color, string> = { red: '#EF4444', yellow: '#FACC15', green: '#22C55E', blue: '#3B82F6' };
 export type Pt = [number, number];
-export type Stroke = { id: string; author: string; tool: 'pen' | 'highlighter' | 'arrow' | 'rect' | 'text'; color: Color; pts: Pt[]; text?: string };
+export type Stroke = { id: string; author: string; tool: 'pen' | 'laser' | 'highlighter' | 'arrow' | 'rect' | 'text'; color: Color; pts: Pt[]; text?: string; at?: number };
+
+// Laser strokes fade out and vanish LASER_MS after their last point. `at` is set locally on receipt (own clock).
+export const LASER_MS = 3000;
+export const fresh = (strokes: Stroke[], now = Date.now()) => strokes.filter((s) => s.tool !== 'laser' || now - (s.at ?? 0) < LASER_MS);
 
 export type Ev =
   | { t: 'add'; s: Stroke }
@@ -20,8 +24,8 @@ export type Sender = { id: string; canClear: boolean };
 export function apply(strokes: Stroke[], ev: Ev, by: Sender): Stroke[] {
   const own = (id: string) => strokes.find((s) => s.id === id)?.author === by.id;
   switch (ev.t) {
-    case 'add': return ev.s.author === by.id && !strokes.some((s) => s.id === ev.s.id) ? [...strokes, ev.s] : strokes;
-    case 'pts': return own(ev.id) ? strokes.map((s) => (s.id !== ev.id ? s : { ...s, pts: ev.replace ? [s.pts[0], ...ev.pts] : [...s.pts, ...ev.pts] })) : strokes;
+    case 'add': return ev.s.author === by.id && !strokes.some((s) => s.id === ev.s.id) ? [...strokes, ev.s.tool === 'laser' ? { ...ev.s, at: Date.now() } : ev.s] : strokes;
+    case 'pts': return own(ev.id) ? strokes.map((s) => (s.id !== ev.id ? s : { ...s, pts: ev.replace ? [s.pts[0], ...ev.pts] : [...s.pts, ...ev.pts], ...(s.tool === 'laser' && { at: Date.now() }) })) : strokes;
     case 'del': return own(ev.id) ? strokes.filter((s) => s.id !== ev.id) : strokes;
     case 'clear': return by.canClear ? [] : strokes;
     case 'snap': return by.canClear ? ev.strokes : strokes;
@@ -71,6 +75,12 @@ export function render(ctx: CanvasRenderingContext2D, strokes: Stroke[], w: numb
     ctx.lineCap = ctx.lineJoin = 'round';
     ctx.lineWidth = (s.tool === 'highlighter' ? 7 : 1.6) * unit;
     if (s.tool === 'highlighter') ctx.globalAlpha = 0.35;
+    if (s.tool === 'laser') { // full for 2 s, then fades over the last second
+      ctx.globalAlpha = Math.max(0, Math.min(1, (LASER_MS - (Date.now() - (s.at ?? 0))) / 1000));
+      ctx.lineWidth = 2.2 * unit;
+      ctx.shadowColor = ctx.strokeStyle as string;
+      ctx.shadowBlur = 6 * unit;
+    }
     if (s.tool === 'text') {
       ctx.font = `600 ${Math.round(9 * unit)}px Inter, system-ui, sans-serif`;
       ctx.textBaseline = 'middle';

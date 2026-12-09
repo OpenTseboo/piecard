@@ -10,9 +10,10 @@ use tauri::{AppHandle, Manager, Url, Webview, WebviewUrl, WebviewWindow, Webview
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_updater::UpdaterExt;
 
-/// Latest strokes for the overlay window, with a counter so it only redraws on change.
+/// Latest strokes for the overlay window, with a counter so it only redraws on change,
+/// and the shared frame size the window was placed for.
 #[derive(Default)]
-struct Strokes(Mutex<(u64, serde_json::Value)>);
+struct Strokes(Mutex<(u64, serde_json::Value)>, Mutex<Option<(u32, u32)>>);
 
 /// The local connect page. Its origin differs per platform.
 fn home(hash: &str) -> Url {
@@ -43,11 +44,14 @@ fn open_links(app: &AppHandle, args: impl IntoIterator<Item = String>) {
 }
 
 /// Called by the web client while I share my screen: strokes = null closes the overlay.
-/// ponytail: the overlay covers the primary monitor; sharing a window or another monitor misaligns it.
+/// screen = size of the shared frame: the overlay goes on the monitor of that size.
+/// ponytail: matched by size; of several equal monitors it takes one without PieCard on it.
+/// A shared window matches none, so the overlay falls back to the primary/app monitor and is misaligned.
 #[tauri::command]
-fn overlay(app: AppHandle, webview: Webview, state: tauri::State<Strokes>, strokes: Option<serde_json::Value>) -> tauri::Result<()> {
+fn overlay(app: AppHandle, webview: Webview, state: tauri::State<Strokes>, strokes: Option<serde_json::Value>, screen: Option<(u32, u32)>) -> tauri::Result<()> {
     let existing = app.get_webview_window("overlay");
     let Some(strokes) = strokes else {
+        *state.1.lock().unwrap() = None;
         if let Some(w) = existing {
             w.close()?;
         }
@@ -57,37 +61,60 @@ fn overlay(app: AppHandle, webview: Webview, state: tauri::State<Strokes>, strok
         let mut s = state.0.lock().unwrap();
         *s = (s.0 + 1, strokes);
     }
-    if existing.is_none() {
-        let mut url = webview.url()?;
-        url.set_path("/overlay");
-        url.set_query(None);
-        url.set_fragment(None);
-        let win = webview.window();
-        // Wayland does not report a primary monitor; fall back to the app's monitor, then fullscreen.
-        let m = match win.primary_monitor()? {
-            Some(m) => Some(m),
-            None => win.current_monitor()?,
-        };
-        let mut b = WebviewWindowBuilder::new(&app, "overlay", WebviewUrl::External(url))
-            .title("PieCard Markierungen")
-            .transparent(true)
-            .decorations(false)
-            .shadow(false)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .focused(false)
-            .resizable(false)
-            // Keeps the strokes out of my own capture (Windows/macOS), so viewers do not see them twice.
-            .content_protected(true);
-        b = match m {
-            Some(m) => {
-                let (pos, size) = (m.position().to_logical::<f64>(m.scale_factor()), m.size().to_logical::<f64>(m.scale_factor()));
-                b.position(pos.x, pos.y).inner_size(size.width, size.height)
+    let w = match existing {
+        Some(_) if *state.1.lock().unwrap() == screen => return Ok(()),
+        Some(w) => w,
+        None => {
+            let mut url = webview.url()?;
+            url.set_path("/overlay");
+            url.set_query(None);
+            url.set_fragment(None);
+            let w = WebviewWindowBuilder::new(&app, "overlay", WebviewUrl::External(url))
+                .title("PieCard Markierungen")
+                .transparent(true)
+                .decorations(false)
+                .shadow(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .focused(false)
+                .resizable(false)
+                // Keeps the strokes out of my own capture (Windows/macOS), so viewers do not see them twice.
+                .content_protected(true)
+                .build()?;
+            w.set_ignore_cursor_events(true)?;
+            w
+        }
+    };
+    *state.1.lock().unwrap() = screen;
+    place(&w, &webview.window(), screen)
+}
+
+/// Covers the monitor whose size is the shared frame's, else the primary one, else the app's.
+fn place(w: &WebviewWindow, app_win: &tauri::Window, screen: Option<(u32, u32)>) -> tauri::Result<()> {
+    let all = app_win.available_monitors()?;
+    let cur = app_win.current_monitor()?.map(|m| *m.position());
+    let fits: Vec<usize> = (0..all.len()).filter(|&i| screen == Some((all[i].size().width, all[i].size().height))).collect();
+    let by_pos = |p: Option<tauri::PhysicalPosition<i32>>| p.and_then(|p| all.iter().position(|m| *m.position() == p));
+    // Wayland does not report a primary monitor.
+    let Some(i) = fits.iter().copied().find(|&i| Some(*all[i].position()) != cur).or(fits.first().copied())
+        .or_else(|| by_pos(app_win.primary_monitor().ok().flatten().map(|m| *m.position())))
+        .or_else(|| by_pos(cur))
+    else {
+        return w.set_fullscreen(true);
+    };
+    let m = &all[i];
+    w.set_position(*m.position())?;
+    w.set_size(*m.size())?;
+    // Wayland ignores positions: GTK puts a fullscreen window on the given monitor (GDK numbers them like available_monitors).
+    #[cfg(target_os = "linux")]
+    {
+        let w2 = w.clone();
+        w.run_on_main_thread(move || {
+            use gtk::prelude::{GtkWindowExt, WidgetExt};
+            if let Ok(g) = w2.gtk_window() {
+                if let Some(s) = WidgetExt::screen(&g) { g.fullscreen_on_monitor(&s, i as i32); }
             }
-            None => b.fullscreen(true),
-        };
-        let w = b.build()?;
-        w.set_ignore_cursor_events(true)?;
+        })?;
     }
     Ok(())
 }

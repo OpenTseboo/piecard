@@ -16,6 +16,7 @@ tauri-plugin-updater = "2"
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18" # same as tao's: overlay on the shared monitor
 webkit2gtk = "2.0" # same as wry's: user agent
 livekit = { version = "0.13", features = ["rustls-tls-native-roots"] } # native calls, see src/call.rs
 futures-util = "0.3" # NativeVideoStream is a Stream

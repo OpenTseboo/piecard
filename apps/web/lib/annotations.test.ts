@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { apply, contentBox, decode, encode, hits, type Stroke } from './annotations.ts';
+import { apply, contentBox, decode, encode, fresh, hits, LASER_MS, type Stroke } from './annotations.ts';
 
 const lena = { id: 'lena', canClear: false };
 const sharer = { id: 'arvid', canClear: true };
@@ -51,4 +51,12 @@ test('eraser hits lines and rectangle edges, not the inside', () => {
 test('wire format round trip, garbage is dropped', () => {
   assert.deepEqual(decode(encode({ t: 'del', id: 'a' })), { t: 'del', id: 'a' });
   assert.equal(decode(new TextEncoder().encode('nope')), null);
+});
+
+test('laser strokes are stamped on receipt and vanish after LASER_MS', () => {
+  const s = apply([pen('p', 'lena')], { t: 'add', s: { ...pen('l', 'lena'), tool: 'laser' } }, lena);
+  const at = s[1].at!;
+  assert.ok(Math.abs(at - Date.now()) < 1000);
+  assert.equal(fresh(s, at + LASER_MS - 1).length, 2);
+  assert.deepEqual(fresh(s, at + LASER_MS).map((x) => x.id), ['p'], 'pen strokes stay');
 });
