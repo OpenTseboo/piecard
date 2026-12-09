@@ -1,0 +1,53 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { blockedDestination, findContact, normalizeNumber, parseVcards } from './phone.ts';
+
+test('normalize variants', () => {
+  for (const raw of ['0221 4710-552', '+49 (0)221 4710552', '0049 221 4710552', '+492214710552']) {
+    assert.equal(normalizeNumber(raw), '+492214710552', raw);
+  }
+  assert.equal(normalizeNumber('0171 1234567'), '+491711234567');
+  assert.equal(normalizeNumber('**31#'), null);
+  assert.equal(normalizeNumber('*31#'), null);
+  assert.equal(normalizeNumber('abc'), null);
+  assert.equal(normalizeNumber('  '), null);
+});
+
+test('blocked', () => {
+  assert.equal(blockedDestination('+499001234567'), true);
+  assert.equal(blockedDestination('+491371234'), true);
+  assert.equal(blockedDestination('+49118123'), true);
+  assert.equal(blockedDestination('+49191234567'), true);
+  assert.equal(blockedDestination('+492214710552'), false);
+  assert.equal(blockedDestination('+491711234567'), false);
+  assert.equal(blockedDestination('+8812345'), true);
+  assert.equal(blockedDestination('+8701234'), true);
+});
+
+const LINPHONE = [
+  'BEGIN:VCARD', 'VERSION:3.0', 'N:Kaiser;Bernd;;;', 'ORG:Druckerei Kaiser',
+  'TEL;TYPE=WORK:0221 4710 552', 'TEL;TYPE=CELL:+49 171 1234567', 'TEL:**31#',
+  'NOTE:Liefert immer', '  pünktlich\\, meistens', 'END:VCARD',
+  'BEGIN:VCARD', 'VERSION:2.1', 'FN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:J=C3=BCrgen',
+  'TEL;HOME:0221 99999', 'END:VCARD', '',
+].join('\r\n');
+
+test('parse linphone export', () => {
+  const [a, b] = parseVcards(LINPHONE);
+  assert.equal(a.name, 'Bernd Kaiser');
+  assert.equal(a.company, 'Druckerei Kaiser');
+  assert.equal(a.note, 'Liefert immer pünktlich, meistens');
+  assert.deepEqual(a.numbers, [
+    { number: '+492214710552', label: 'Geschäftlich' },
+    { number: '+491711234567', label: 'Mobil' },
+  ]);
+  assert.equal(b.name, 'Jürgen');
+  assert.deepEqual(b.numbers, [{ number: '+4922199999', label: 'Privat' }]);
+});
+
+test('find contact', () => {
+  const list = parseVcards(LINPHONE);
+  assert.equal(findContact(list, '+491711234567')?.name, 'Bernd Kaiser');
+  assert.equal(findContact(list, '+4922199999')?.name, 'Jürgen');
+  assert.equal(findContact(list, '+49000'), undefined);
+});
