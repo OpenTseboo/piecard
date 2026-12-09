@@ -16,10 +16,10 @@ function setup(o: { online?: boolean; phone?: boolean; allDevices?: boolean } = 
     token: async () => ({ url: 'wss://lk', token: 'jwt' }),
     store: {
       account: async (id) => (id === 'acc' ? { workspaceId: 'w', userId: 'u', phone: o.phone ?? true } : undefined),
-      profile: async (_w, _u, remote) => ({ contact: remote === '+4922147' ? { id: 'c1', name: 'Erika', company: null, tone: null, ringThrough: false } : null, allDevices: o.allDevices ?? true }),
+      profile: async (_w, _u, remote) => ({ contact: remote === '+49221470' ? { id: 'c1', name: 'Erika', company: null, tone: null, ringThrough: false } : null, allDevices: o.allDevices ?? true }),
       insert: async (v) => { const r = { id: 'call' + rows.length, startedAt: new Date(), answeredAt: null, endedAt: null, ...v } as PhoneRow; rows.push(r); return r; },
       get: async (_w, id) => rows.find((r) => r.id === id),
-      byChannel: async (chan) => rows.find((r) => r.channel === chan),
+      byChannel: async (chan) => rows.filter((r) => r.channel === chan && (r.status === 'ringing' || r.status === 'answered')).at(-1),
       transition: async (_w, id, from, set, userId) => {
         const r = rows.find((x) => x.id === id && x.status === from && (!userId || x.userId === userId));
         return r && Object.assign(r, set);
@@ -28,7 +28,7 @@ function setup(o: { online?: boolean; phone?: boolean; allDevices?: boolean } = 
   };
   return { deps, rows, amis, events, rooms };
 }
-const p = { account: 'acc', from: '+4922147', chan: 'PJSIP/x-1' };
+const p = { account: 'acc', from: '+49221470', chan: 'PJSIP/x-1' };
 
 test('incoming busy when offline', async () => {
   const t = setup({ online: false });
@@ -119,4 +119,26 @@ test('hook rejects wrong secret', () => {
   assert.ok(!hookAuthorized(r()));
   delete process.env.SIP_HOOK_SECRET;
   assert.ok(!hookAuthorized(r('')));
+});
+
+test('ended with a reused channel name hits the new call, not the old one', async () => {
+  const t = setup();
+  await incoming(p, t.deps);
+  await ended('PJSIP/x-1', 19, t.deps); // call0 missed
+  await incoming(p, t.deps); // call1, same channel name after an Asterisk restart
+  await ended('PJSIP/x-1', 19, t.deps);
+  assert.equal(t.rows[1].status, 'missed');
+  assert.equal(t.events.filter((e) => e.event.type === 'phoneRingStop' && e.event.id === 'call1').length, 1);
+});
+
+test('caller number is normalised for contact match and history', async () => {
+  for (const from of ['0221470', '49221470', '+49221470']) {
+    const t = setup();
+    await incoming({ ...p, from }, t.deps);
+    assert.equal(t.rows[0].remote, '+49221470');
+    assert.equal(t.events[0].event.contact.name, 'Erika');
+  }
+  const t = setup();
+  await incoming({ ...p, from: 'anonymous' }, t.deps);
+  assert.equal(t.rows[0].remote, 'anonymous');
 });

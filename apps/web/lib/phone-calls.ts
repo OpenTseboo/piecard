@@ -1,11 +1,11 @@
 // Incoming phone calls. Asterisk asks /api/sip/incoming, PieCard rings, and the provider only gets an answer when a
 // human takes the call here (answer -> AMI redirect into the LiveKit room). State lives in phone_call.status.
 import { timingSafeEqual } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { ami } from './ami.ts';
-import { findContact } from './phone.ts';
+import { findContact, normalizeNumber } from './phone.ts';
 import type { PhoneCallDto, PhoneCallStatus } from './phone-types.ts';
 import { phoneCall, phoneContact, sipAccount, user, workspace } from './schema.ts';
 
@@ -58,7 +58,8 @@ async function realDeps(): Promise<Deps> {
       }),
       insert: (v) => withTenant(v.workspaceId, async (tx) => (await tx.insert(phoneCall).values(v).returning())[0]),
       get: (w, id) => withTenant(w, async (tx) => (await tx.select().from(phoneCall).where(eq(phoneCall.id, id)))[0]),
-      byChannel: (chan) => owner(async (q) => (await q.select().from(phoneCall).where(eq(phoneCall.channel, chan)))[0]),
+      byChannel: (chan) => owner(async (q) => (await q.select().from(phoneCall)
+        .where(and(eq(phoneCall.channel, chan), inArray(phoneCall.status, ['ringing', 'answered']))).orderBy(desc(phoneCall.startedAt)).limit(1))[0]),
       transition: (w, id, from, set, userId) => withTenant(w, async (tx) =>
         (await tx.update(phoneCall).set(set).where(and(eq(phoneCall.id, id), eq(phoneCall.status, from), userId ? eq(phoneCall.userId, userId) : undefined)).returning())[0]),
     },
@@ -82,8 +83,10 @@ export async function incoming(p: { account: string; from: string; chan: string 
   d ??= await realDeps();
   const acc = await d.store.account(p.account);
   if (!acc?.phone) return 'busy';
-  const { contact, allDevices } = await d.store.profile(acc.workspaceId, acc.userId, p.from);
-  const row = await d.store.insert({ workspaceId: acc.workspaceId, userId: acc.userId, direction: 'in', remote: p.from, contactId: contact?.id ?? null, status: 'ringing', channel: p.chan });
+  // E.164 for contact match and history; providers send 0221…, 49221… or +49221…; anonymous stays as sent
+  const from = normalizeNumber(p.from) ?? normalizeNumber('+' + p.from) ?? p.from;
+  const { contact, allDevices } = await d.store.profile(acc.workspaceId, acc.userId, from);
+  const row = await d.store.insert({ workspaceId: acc.workspaceId, userId: acc.userId, direction: 'in', remote: from, contactId: contact?.id ?? null, status: 'ringing', channel: p.chan });
   if (!(await d.isOnline(acc.workspaceId, acc.userId))) {
     await d.store.transition(row.workspaceId, row.id, 'ringing', { status: 'missed', endedAt: new Date() });
     return 'busy';
