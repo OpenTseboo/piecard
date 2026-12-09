@@ -64,6 +64,13 @@
       "when": 1796855178398,
       "tag": "0008_phone",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796858349992,
+      "tag": "0009_sip_domain",
+      "breakpoints": true
     }
   ]
 }

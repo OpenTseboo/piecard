@@ -1,0 +1,1 @@
+ALTER TABLE "sip_account" ADD COLUMN "domain" text;

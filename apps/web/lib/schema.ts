@@ -212,6 +212,7 @@ export const sipAccount = pgTable('sip_account', {
   userId: uuid().notNull().unique().references(() => user.id, { onDelete: 'cascade' }),
   provider: text({ enum: ['easybell', 'custom'] }).notNull(),
   server: text().notNull(),
+  domain: text(), // SIP domain/realm when it differs from the registrar host (easybell: pbx.easybell.de vs sip.easybell.de)
   username: text().notNull(),
   password: text().notNull(), // sealPassword()
   displayName: text().notNull(),
