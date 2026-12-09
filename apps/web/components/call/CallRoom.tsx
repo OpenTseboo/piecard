@@ -63,6 +63,13 @@ export function CallRoom({ info, me, title, kind, video, chat }: {
   const audioBox = useRef<HTMLDivElement>(null);
   const keys = useRef<ExternalE2EEKeyProvider | null>(null);
   const elapsed = useElapsed(info.startedAt);
+  // Tells other tabs (phone call waiting, PhoneIncoming) that I am in a PieCard call.
+  useEffect(() => {
+    const beat = () => localStorage.setItem('pc.inCall', String(Date.now()));
+    beat();
+    const i = setInterval(beat, 5000);
+    return () => { clearInterval(i); localStorage.removeItem('pc.inCall'); };
+  }, []);
   // Call-only guests have nothing to go back to.
   const exit = info.guest && !info.guest.room ? '/j/done' : `/c/${info.conversationId}`;
 

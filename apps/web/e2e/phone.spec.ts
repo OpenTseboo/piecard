@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import postgres from 'postgres';
 import { fakeAmi } from './fake-ami';
 import { login } from './login';
@@ -52,4 +52,116 @@ test('settings save keeps password secret', async ({ page }) => {
   expect(acc.password).not.toContain(secret); // sealed
   expect(await sql`select 1 from audit_log where target like ${'%' + secret + '%'}`).toHaveLength(0);
   expect(ami.actions.some((a) => a.Action === 'Command' && a.Command.includes('reload'))).toBe(true);
+});
+
+// Incoming calls: Asterisk's hook posts to /api/sip/incoming (ring) and /api/sip/ended (hangup).
+const HOOK = process.env.SIP_HOOK_SECRET ?? 'e2e-hook-secret';
+const post = async (page: Page, path: string, form: Record<string, string>) =>
+  (await page.request.post(path, { headers: { 'x-pc-secret': HOOK }, multipart: form })).text();
+const popup = (page: Page) => page.getByRole('alertdialog', { name: 'Eingehender Anruf' });
+const callRow = async (chan: string) => (await sql`select status from phone_call where channel = ${chan}`)[0]?.status;
+
+async function arvidWithAccount(page: Page) {
+  await login(sql, page, 'arvid@m9.example');
+  await sql`insert into sip_account (workspace_id, user_id, provider, server, username, password, display_name, number)
+    select workspace_id, id, 'custom', 'pbx.example', '4711230', 'x', 'M9 Nord', '+492214711230' from "user" where email = 'arvid@m9.example' on conflict do nothing`;
+  await sql`insert into phone_contact (workspace_id, user_id, name, company, numbers)
+    select workspace_id, id, 'Bernd Kaiser', 'Druckerei Kaiser', '[{"number":"+4922147100552","label":"Geschäftlich"}]'::jsonb from "user" where email = 'arvid@m9.example'
+    and not exists (select 1 from phone_contact c where c.user_id = "user".id and c.name = 'Bernd Kaiser')`;
+  const [{ id }] = await sql`select id from sip_account where number = '+492214711230'`;
+  return id as string;
+}
+// Resolves once the realtime socket of a page delivered its first frame (until then nobody is online).
+const socketUp = (page: Page) => page.waitForEvent('websocket').then((w) => w.waitForEvent('framereceived'));
+
+test('incoming rings and stops when caller hangs up', async ({ page }) => {
+  const account = await arvidWithAccount(page);
+  await page.goto('/');
+  const chan = 'PJSIP/ring-' + Date.now();
+  await expect.poll(() => post(page, '/api/sip/incoming', { account, from: '+4922147100552', chan }), { timeout: 15_000 }).toBe('ring');
+  await expect(popup(page)).toContainText('Bernd Kaiser');
+  await expect(popup(page)).toContainText('Druckerei Kaiser');
+  await expect(popup(page)).not.toHaveAttribute('data-silent', 'true');
+  await post(page, '/api/sip/ended', { chan, cause: '16' });
+  await expect(popup(page)).toBeHidden();
+  expect(await callRow(chan)).toBe('missed');
+});
+
+test('incoming silent in dnd', async ({ page }) => {
+  const account = await arvidWithAccount(page);
+  await sql`update "user" set sounds = sounds || '{"dndUntil":"2099-01-01T00:00:00.000Z"}'::jsonb where email = 'arvid@m9.example'`;
+  try {
+    await page.goto('/');
+    const chan = 'PJSIP/dnd-' + Date.now();
+    await expect.poll(() => post(page, '/api/sip/incoming', { account, from: '+4922147100552', chan }), { timeout: 15_000 }).toBe('ring');
+    await expect(popup(page)).toHaveAttribute('data-silent', 'true');
+    await post(page, '/api/sip/ended', { chan, cause: '16' });
+    await expect(popup(page)).toBeHidden();
+  } finally {
+    await sql`update "user" set sounds = sounds - 'dndUntil' where email = 'arvid@m9.example'`;
+  }
+});
+
+test('second device sees taken', async ({ page, browser }) => {
+  const account = await arvidWithAccount(page);
+  const second = await (await browser.newContext({ storageState: await page.context().storageState(), locale: 'de-DE', baseURL: base.origin })).newPage();
+  await Promise.all([page.goto('/'), second.goto('/'), socketUp(page), socketUp(second)]);
+  const chan = 'PJSIP/taken-' + Date.now();
+  expect(await post(page, '/api/sip/incoming', { account, from: '+4922147100552', chan })).toBe('ring');
+  await expect(popup(page)).toBeVisible();
+  await expect(popup(second)).toBeVisible();
+  // Both click at once: the second one to arrive gets "taken".
+  const [a, b] = await Promise.all([popup(page).getByRole('button', { name: 'Annehmen' }).elementHandle(), popup(second).getByRole('button', { name: 'Annehmen' }).elementHandle()]);
+  await Promise.all([a!.evaluate((e: HTMLElement) => e.click()), b!.evaluate((e: HTMLElement) => e.click())]);
+  const toast = 'Auf einem anderen Gerät angenommen';
+  await expect.poll(async () => (await page.getByText(toast).count()) + (await second.getByText(toast).count())).toBe(1);
+  await expect.poll(async () => /\/phone\/call\//.test(page.url()) !== /\/phone\/call\//.test(second.url())).toBe(true);
+});
+
+test('incoming silent while a PieCard call runs and call waiting is off', async ({ page }) => {
+  const account = await arvidWithAccount(page);
+  await sql`update "user" set sounds = sounds || '{"phoneWaiting":false}'::jsonb where email = 'arvid@m9.example'`;
+  try {
+    await page.goto('/');
+    await page.evaluate(() => localStorage.setItem('pc.inCall', String(Date.now()))); // what CallRoom does in another tab
+    const chan = 'PJSIP/wait-' + Date.now();
+    await expect.poll(() => post(page, '/api/sip/incoming', { account, from: '+4922147100552', chan }), { timeout: 15_000 }).toBe('ring');
+    await expect(popup(page)).toHaveAttribute('data-silent', 'true');
+    await post(page, '/api/sip/ended', { chan, cause: '16' });
+  } finally {
+    await sql`update "user" set sounds = sounds - 'phoneWaiting' where email = 'arvid@m9.example'`;
+  }
+});
+
+test('failed answer shows an error', async ({ page }) => {
+  const account = await arvidWithAccount(page);
+  await page.goto('/');
+  const chan = 'PJSIP/fail-' + Date.now();
+  await expect.poll(() => post(page, '/api/sip/incoming', { account, from: '+4922147100552', chan }), { timeout: 15_000 }).toBe('ring');
+  ami.fail.add('Redirect');
+  try {
+    await popup(page).getByRole('button', { name: 'Annehmen' }).click();
+    await expect(page.getByText('Anruf konnte nicht angenommen werden')).toBeVisible();
+    await expect(popup(page)).toBeHidden();
+    expect(await callRow(chan)).toBe('failed');
+  } finally { ami.fail.delete('Redirect'); }
+});
+
+test('hang up while still connecting leaves and drops the token', async ({ page }) => {
+  const account = await arvidWithAccount(page);
+  await page.routeWebSocket(/:7880|\/lk/, () => {}); // LiveKit never answers: the call stays "connecting"
+  await page.goto('/');
+  const chan = 'PJSIP/hang-' + Date.now();
+  await expect.poll(() => post(page, '/api/sip/incoming', { account, from: '+4922147100552', chan }), { timeout: 15_000 }).toBe('ring');
+  await popup(page).getByRole('button', { name: 'Annehmen' }).click();
+  await expect(page).toHaveURL(/\/phone\/call\//);
+  const key = 'pc.phone.' + page.url().split('/').pop();
+  expect(await page.evaluate((k) => sessionStorage.getItem(k) !== null, key)).toBe(true);
+  await page.getByRole('button', { name: 'Stumm' }).click();
+  await page.getByRole('button', { name: 'Auflegen' }).click();
+  await expect(page.getByText('Der Call ist beendet.')).toBeVisible();
+  await page.waitForTimeout(1500); // the pending join must not flip the view back
+  await expect(page.getByText('Der Call ist beendet.')).toBeVisible();
+  expect(await page.evaluate((k) => sessionStorage.getItem(k), key)).toBeNull();
+  await expect.poll(() => callRow(chan)).toBe('ended'); // no LiveKit webhook ever arrived
 });

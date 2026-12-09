@@ -207,7 +207,10 @@ export async function dial(workspaceId: string, userId: string, raw: string, d?:
 export async function hangup(workspaceId: string, userId: string, id: string, d?: Deps): Promise<void> {
   d ??= await realDeps();
   const row = await d.store.get(workspaceId, id);
-  if (!row || row.userId !== userId || row.direction !== 'out') return;
+  if (!row || row.userId !== userId) return;
+  // An incoming call that still rings is declined, not hung up. An answered one (either direction) ends here even
+  // when no LiveKit webhook follows (e.g. the client left before it reached the room); syncPhone is idempotent.
+  if (row.direction === 'in' && row.status !== 'answered') return;
   await d.deleteRoom(roomOf(row)).catch(() => {});
   const set = { endedAt: new Date() };
   await d.store.transition(workspaceId, id, 'ringing', { ...set, status: 'failed' }, userId)
