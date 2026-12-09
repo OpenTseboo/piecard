@@ -7,12 +7,12 @@ const DOMAIN = '127.0.0.1';
 const sql = postgres(process.env.DATABASE_OWNER_URL!);
 
 // Mails only go to the server log in dev, so the test mints invite links directly.
-async function inviteLink(email: string) {
+async function inviteLink(email: string, kind: 'invite' | 'magic' = 'invite') {
   const token = randomBytes(32).toString('base64url');
   await sql`insert into auth_token (workspace_id, user_id, kind, token_hash, expires_at)
-    select workspace_id, id, 'invite', ${createHash('sha256').update(token).digest('hex')}, now() + interval '1 day'
+    select workspace_id, id, ${kind}, ${createHash('sha256').update(token).digest('hex')}, now() + interval '1 day'
     from "user" where email = ${email}`;
-  return `/auth/invite/${token}`;
+  return `/auth/${kind}/${token}`;
 }
 
 async function activate(page: Page, link: string) {
@@ -96,6 +96,22 @@ test('admin creates an account, both chat in real time', async ({ browser }) => 
   await expect(details).toBeHidden();
   await admin.setViewportSize({ width: 1280, height: 720 });
 
+  // Admin edits Lena's account and sends a password reset (a set-password link, 24 h)
+  await admin.goto('/settings/accounts');
+  await admin.getByLabel('Aktionen für Lena Hoffmann').click();
+  await admin.getByRole('link', { name: 'Bearbeiten', exact: true }).click();
+  await admin.getByLabel('E-Mail', { exact: true }).fill('arvid@e2e.example');
+  await admin.getByRole('button', { name: 'Speichern' }).click();
+  await expect(admin.getByText('Es gibt schon ein Konto mit dieser E-Mail.')).toBeVisible();
+  await admin.getByLabel('E-Mail', { exact: true }).fill('lena.h@e2e.example');
+  await admin.getByRole('button', { name: 'Speichern' }).click();
+  await expect(admin.getByRole('row', { name: /Lena Hoffmann/ })).toContainText('lena.h@e2e.example');
+  await admin.getByLabel('Aktionen für Lena Hoffmann').click();
+  await admin.getByRole('button', { name: 'Passwort zurücksetzen' }).click();
+  await expect.poll(async () => (await sql`select count(*)::int as n from auth_token t join "user" u on u.id = t.user_id
+    where u.email = 'lena.h@e2e.example' and t.kind = 'invite'`)[0].n).toBe(1);
+  await expect(lena.getByRole('log')).toBeVisible(); // a reset alone keeps her signed in
+
   // Disabling ends Lena's session
   await admin.goto('/settings/accounts');
   await admin.getByLabel('Aktionen für Lena Hoffmann').click();
@@ -105,7 +121,8 @@ test('admin creates an account, both chat in real time', async ({ browser }) => 
 
   // Profile: wrong current password is refused, a new one signs out other devices
   const second = await (await browser.newContext({ locale: 'de-DE' })).newPage();
-  await activate(second, await inviteLink('arvid@e2e.example'));
+  await second.goto(await inviteLink('arvid@e2e.example', 'magic')); // a new password via invite would sign out the first device
+  await second.getByRole('button', { name: 'Jetzt anmelden' }).click();
   await expect(second).not.toHaveURL(/\/auth\//);
   await admin.goto('/settings/devices');
   await expect(admin.locator('.device-row')).toHaveCount(2);

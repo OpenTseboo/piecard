@@ -43,17 +43,18 @@ export const canModerateCall = (m: Member, isStarter: boolean) => isMember(m) &&
 export const canManageAccounts = (role: WsRole) => role === 'admin';
 
 type Account = { id: string; role: WsRole; status: 'invited' | 'active' | 'disabled' };
-export type AccountAction = 'disable' | 'enable' | 'make_admin' | 'make_member' | 'require_2fa' | 'drop_2fa' | 'resend';
+export type AccountAction = 'disable' | 'enable' | 'make_admin' | 'make_member' | 'require_2fa' | 'drop_2fa' | 'resend' | 'reset_password' | 'logout';
 
 // activeAdmins: number of active admins in the workspace, so the last one cannot lock everyone out.
 export function canChangeAccount(actor: Account, target: Account, action: AccountAction, activeAdmins: number): string | null {
   if (actor.role !== 'admin') return 'forbidden';
   const self = actor.id === target.id;
-  if (self && (action === 'disable' || action === 'make_member')) return 'not_on_self';
+  if (self && (action === 'disable' || action === 'make_member' || action === 'logout')) return 'not_on_self';
   const removesAdmin = target.role === 'admin' && target.status === 'active' && (action === 'disable' || action === 'make_member');
   if (removesAdmin && activeAdmins <= 1) return 'last_admin';
   if (action === 'resend' && target.status !== 'invited') return 'not_invited';
   if (action === 'enable' && target.status !== 'disabled') return 'not_disabled';
+  if (action === 'reset_password' && target.status !== 'active') return 'not_active';
   return null;
 }
 

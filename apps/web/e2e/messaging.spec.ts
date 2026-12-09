@@ -110,6 +110,29 @@ test('quote, reactions, edit, delete and threads sync live', async ({ browser })
   await sql`update "user" set sounds = sounds - 'dndUntil' where email = 'lena@m2.example'`;
 });
 
+test('@raum mentions everyone in a group', async ({ browser }) => {
+  const [ws] = await sql`select id from workspace where tenant_domain = ${DOMAIN}`;
+  await sql`insert into "user" (workspace_id, email, name, status) values (${ws.id}, 'tom@m2.example', 'Tom Berg', 'active') on conflict do nothing`;
+  const arvid = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  const lena = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  await login(arvid, 'arvid@m2.example');
+  await login(lena, 'lena@m2.example');
+
+  await arvid.goto('/new');
+  await arvid.getByLabel(/Lena Hoffmann/).check();
+  await arvid.getByLabel(/Tom Berg/).check();
+  await arvid.getByLabel('Name (für eine Team-Gruppe)').fill('Planung');
+  await arvid.getByRole('button', { name: 'Starten' }).click();
+  const box = arvid.getByLabel('Nachricht an Planung');
+  await box.pressSequentially('Bitte lesen @ra');
+  await arvid.getByRole('option', { name: /@raum/ }).click();
+  await expect(box).toHaveText('Bitte lesen @raum');
+  await box.press('Enter');
+
+  await lena.getByRole('link', { name: /Planung/ }).click();
+  await expect(lena.locator('.msg', { hasText: 'Bitte lesen' }).locator('.mention')).toHaveText('@raum');
+});
+
 test('appear offline: no presence, typing or read receipts until back online', async ({ browser }) => {
   const arvid = await (await browser.newContext({ locale: 'de-DE' })).newPage();
   const lena = await (await browser.newContext({ locale: 'de-DE' })).newPage();

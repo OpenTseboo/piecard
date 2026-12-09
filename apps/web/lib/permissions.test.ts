@@ -52,6 +52,10 @@ test('account changes', () => {
   assert.equal(canChangeAccount(admin, invited, 'resend', 1), null);
   assert.equal(canChangeAccount(admin, other, 'resend', 2), 'not_invited');
   assert.equal(canChangeAccount({ ...invited, status: 'active' }, other, 'disable', 2), 'forbidden');
+  assert.equal(canChangeAccount(admin, admin, 'logout', 2), 'not_on_self');
+  assert.equal(canChangeAccount(admin, other, 'logout', 2), null);
+  assert.equal(canChangeAccount(admin, other, 'reset_password', 2), null);
+  assert.equal(canChangeAccount(admin, invited, 'reset_password', 2), 'not_active');
 });
 
 test('csv import', () => {

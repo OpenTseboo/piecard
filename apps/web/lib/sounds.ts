@@ -57,10 +57,13 @@ export function messageLevel(s: Sounds, conversationId: string, authorId: string
   return s.rules[conversationId]?.messages ?? s.rules[authorId]?.messages ?? (dm ? 'all' : 'mentions');
 }
 
-// ponytail: a mention is "@" plus my full or first name in the text; real mention tokens come with the composer picker.
+// "@raum" / "@room" mention everyone in the conversation (both work in either language).
+export const ROOM = ['raum', 'room'];
+
+// ponytail: a mention is "@" plus my full or first name in the text, or @raum; no mention tokens in the stored text.
 export function mentions(text: string, myName: string): boolean {
   const lower = text.toLocaleLowerCase();
-  return [myName, myName.split(' ')[0]].some((n) => lower.includes(`@${n.toLocaleLowerCase()}`));
+  return /@(raum|room)(?![\p{L}\p{N}])/u.test(lower) || [myName, myName.split(' ')[0]].some((n) => lower.includes(`@${n.toLocaleLowerCase()}`));
 }
 
 // Where a tone is assigned (for "used in 1 room – reset there to default?").

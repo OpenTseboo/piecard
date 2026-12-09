@@ -24,7 +24,9 @@ export function Editor({ ref, initial, label, placeholder, conversationId, membe
   const t = useT();
   const [query, setQuery] = useState<{ q: string; from: number } | null>(null);
   const [sel, setSel] = useState(0);
-  const matches = query == null ? [] : members.filter((m) => m.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(query.q.toLowerCase()))).slice(0, 6);
+  // @raum is offered where more than one other person reads along; the token follows the UI language.
+  const room = members.length > 1 ? [{ id: '', name: t('composer.roomToken') }] : [];
+  const matches = query == null ? [] : [...room, ...members].filter((m) => m.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(query.q.toLowerCase()))).slice(0, 6);
   // Handlers change every render; the editor is created once and calls through this ref.
   const h = useRef({ onChange, onEnter, onEscape, onFiles, images, matches, sel, pick: (_: string) => {} });
 
@@ -119,7 +121,7 @@ export function Editor({ ref, initial, label, placeholder, conversationId, membe
           {matches.map((m, i) => (
             <button key={m.id} type="button" role="option" aria-selected={i === sel % matches.length}
               onMouseDown={(e) => { e.preventDefault(); pick(m.name); }}>
-              <Avatar id={m.id} name={m.name} />{m.name}
+              {m.id ? <><Avatar id={m.id} name={m.name} />{m.name}</> : <><span className="avatar room-at" aria-hidden>@</span>@{m.name} <span className="muted">{t('composer.room')}</span></>}
             </button>
           ))}
         </div>

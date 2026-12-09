@@ -1,5 +1,5 @@
 'use server';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import { endSession, findToken, getSession, hashPassword, needsMfa, startSession } from '@/lib/auth';
 import { withTenant } from '@/lib/db';
@@ -19,7 +19,7 @@ export async function acceptInvite(token: string, _: FormState, form: FormData):
   const u = await withTenant(ws.id, async (tx) => {
     const row = await findToken(tx, 'invite', token);
     if (!row || row.user.status === 'disabled') return null;
-    await tx.delete(authToken).where(and(eq(authToken.userId, row.user.id), eq(authToken.kind, 'invite')));
+    await tx.delete(authToken).where(eq(authToken.userId, row.user.id)); // after a reset: other devices are signed out
     await tx.update(user).set({ passwordHash: await hashPassword(pw), status: 'active' }).where(eq(user.id, row.user.id));
     return row.user;
   });

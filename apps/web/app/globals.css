@@ -74,8 +74,9 @@ button { cursor: pointer; }
 .menu > summary::-webkit-details-marker { display: none; }
 .menu-list { position: absolute; z-index: 10; right: 0; top: calc(100% + 4px); min-width: 200px; padding: 4px; border-radius: 12px; background: var(--raised-2); border: 1px solid var(--border-strong); box-shadow: var(--shadow); display: flex; flex-direction: column; }
 .menu-list.up { top: auto; bottom: 0; left: calc(100% + 8px); right: auto; }
-.menu-list button { height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; text-align: left; white-space: nowrap; }
-.menu-list button:hover { background: var(--raised); }
+.menu-list button, .menu-list > a { height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; text-align: left; white-space: nowrap; }
+.menu-list > a { display: flex; align-items: center; color: inherit; text-decoration: none; }
+.menu-list button:hover, .menu-list > a:hover { background: var(--raised); }
 
 /* Auth pages */
 .auth { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
@@ -425,6 +426,7 @@ table.rules td select { height: 34px; border-radius: 8px; border: 1px solid var(
 .mention-list { position: absolute; left: 8px; bottom: calc(100% + 6px); min-width: 220px; padding: 4px; border-radius: 10px; background: var(--raised); border: 1px solid var(--border); box-shadow: 0 8px 24px rgb(0 0 0 / .25); z-index: 20; }
 .mention-list button { display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: inherit; text-align: left; }
 .mention-list button[aria-selected="true"] { background: var(--raised-2); }
+.mention-list .room-at { width: 22px; height: 22px; font-size: 12px; background: var(--accent); color: #fff; }
 
 /* Phones: list (sidebar + bottom rail) on "/", everything else full screen with a back button. Design: MobileChat. */
 @media (max-width: 700px) {

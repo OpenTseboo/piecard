@@ -7,9 +7,9 @@ import { withTenant } from '@/lib/db';
 import type { Key } from '@/lib/i18n';
 import { getLocale, getT } from '@/lib/i18n-server';
 import { conversation, user } from '@/lib/schema';
-import { accountAction, createAccount, importCsv } from './actions';
+import { accountAction, createAccount, editAccount, importCsv } from './actions';
 
-type Sp = { q?: string; filter?: string; new?: string; msg?: string; email?: string; n?: string; skipped?: string };
+type Sp = { q?: string; filter?: string; new?: string; edit?: string; msg?: string; email?: string; n?: string; skipped?: string };
 
 export default async function Accounts({ searchParams }: { searchParams: Promise<Sp> }) {
   const { user: me, workspace: ws } = await requireAdmin();
@@ -28,6 +28,7 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
     .sort((a, b) => +(b.id === me.id) - +(a.id === me.id) || +(a.status === 'disabled') - +(b.status === 'disabled') || +(b.role === 'admin') - +(a.role === 'admin'));
   const href = (p: Partial<Sp>) => `/settings/accounts?${new URLSearchParams(Object.entries({ q: sp.q, filter, ...p }).filter(([, v]) => v) as [string, string][])}`;
   const tab = (key: string, label: string) => <Link href={href({ filter: key })} aria-current={filter === key ? 'page' : undefined}>{label}</Link>;
+  const editing = sp.edit ? all.find((u) => u.id === sp.edit) : undefined;
   const msg = sp.msg === 'created' ? t('accounts.created', { email: sp.email ?? '' })
     : sp.msg === 'imported' ? t('accounts.imported', { n: sp.n ?? 0, skipped: sp.skipped ?? 0 })
     : sp.msg ? t(`accounts.${sp.msg}` as Key) : null;
@@ -101,15 +102,20 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
                     <td>
                       {off ? (
                         <form action={accountAction}><input type="hidden" name="userId" value={u.id} /><button className="btn small" name="action" value="enable">{t('accounts.reactivate')}</button></form>
-                      ) : u.id !== me.id && (
+                      ) : u.id === me.id ? (
+                        <Link className="icon-btn" href={href({ edit: u.id })} aria-label={t('accounts.editFor', { name: u.name })}><Icon name="edit" /></Link>
+                      ) : (
                         <details className="menu">
                           <summary className="icon-btn" aria-label={t('accounts.actionsFor', { name: u.name })}><Icon name="more" /></summary>
                           <form className="menu-list" action={accountAction}>
                             <input type="hidden" name="userId" value={u.id} />
+                            <Link href={href({ edit: u.id })}>{t('accounts.edit')}</Link>
                             {u.role === 'admin' ? act('make_member', t('accounts.makeMember')) : act('make_admin', t('accounts.makeAdmin'))}
                             {!u.totpRequired && act('require_2fa', t('accounts.require2fa'))}
                             {(u.totpRequired || u.totpSecret) && act('drop_2fa', t('accounts.drop2fa'))}
                             {u.status === 'invited' && act('resend', t('accounts.resend'))}
+                            {u.status === 'active' && act('reset_password', t('accounts.resetPassword'))}
+                            {u.status === 'active' && act('logout', t('accounts.logout'))}
                             {act('disable', t('accounts.disable'))}
                           </form>
                         </details>
@@ -121,6 +127,22 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
             </tbody>
           </table>
         </div>
+
+        {editing && (
+          <section className="panel" aria-labelledby="edit-acc">
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <h2 id="edit-acc">{t('accounts.editTitle')}</h2>
+              <Link href={href({})} className="icon-btn" aria-label={t('common.close')}><Icon name="x" /></Link>
+            </div>
+            <form className="stack" action={editAccount}>
+              <input type="hidden" name="userId" value={editing.id} />
+              <label className="field">{t('accounts.name')}<input name="name" required maxLength={80} defaultValue={editing.name} /></label>
+              <label className="field">{t('accounts.email')}<input name="email" type="email" required defaultValue={editing.email} /></label>
+              <span className="muted" style={{ fontSize: 13 }}>{t('accounts.editHint')}</span>
+              <button className="btn primary" style={{ height: 42 }}>{t('accounts.save')}</button>
+            </form>
+          </section>
+        )}
 
         {sp.new && (
           <section className="panel" aria-labelledby="new-acc">

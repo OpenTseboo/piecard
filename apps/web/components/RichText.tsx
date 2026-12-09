@@ -1,10 +1,12 @@
 'use client';
 import { createContext, Fragment, useContext, useMemo, type ReactNode } from 'react';
 import { blocks, type Block, type MdNode } from '@/lib/markdown';
+import { ROOM } from '@/lib/sounds';
 
-// Names that can be mentioned here (full names and first names), set by Conversation/Thread.
+// Names that can be mentioned here (full names, first names, @raum), set by Conversation/Thread.
 export const MentionNames = createContext<string[]>([]);
-export const mentionNames = (members: { name: string }[]) => members.flatMap((m) => [m.name, m.name.split(/\s+/)[0]]);
+export const mentionNames = (members: { name: string }[]) =>
+  [...members.flatMap((m) => [m.name, m.name.split(/\s+/)[0]]), ...ROOM, ...ROOM.map((r) => r[0].toUpperCase() + r.slice(1))];
 
 function render(nodes: MdNode[]): ReactNode {
   return nodes.map((n, i) => {

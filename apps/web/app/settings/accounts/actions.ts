@@ -1,5 +1,5 @@
 'use server';
-import { and, count, eq, inArray } from 'drizzle-orm';
+import { and, count, eq, inArray, ne } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import { DAY, issueToken, requireAdmin } from '@/lib/auth';
 import { withTenant, type Tx } from '@/lib/db';
@@ -13,12 +13,17 @@ import { origin } from '@/lib/tenant';
 
 type Ws = { id: string; name: string };
 
-async function invite(tx: Tx, ws: Ws, u: { id: string; name: string; email: string }, t: T) {
+// Set-password link. A reset reuses it: the old password keeps working until the new one is set.
+async function invite(tx: Tx, ws: Ws, u: { id: string; name: string; email: string }, t: T, reset = false) {
   await tx.delete(authToken).where(and(eq(authToken.userId, u.id), eq(authToken.kind, 'invite')));
-  const token = await issueToken(tx, ws.id, u.id, 'invite', 7 * DAY);
+  const token = await issueToken(tx, ws.id, u.id, 'invite', reset ? DAY : 7 * DAY);
   const link = `${await origin()}/auth/invite/${token}`;
-  await sendMail(u.email, t('invite.mailSubject', { workspace: ws.name }), t('invite.mailBody', { name: u.name, workspace: ws.name, link }));
+  const vars = { name: u.name, workspace: ws.name, link };
+  if (reset) await sendMail(u.email, t('accounts.resetMailSubject', vars), t('accounts.resetMailBody', vars));
+  else await sendMail(u.email, t('invite.mailSubject', vars), t('invite.mailBody', vars));
 }
+
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 async function insertAccount(tx: Tx, ws: Ws, a: { name: string; email: string; role: 'admin' | 'member'; totpRequired?: boolean }, groups: string[]) {
   const [u] = await tx.insert(user).values({ workspaceId: ws.id, ...a }).onConflictDoNothing().returning();
@@ -34,7 +39,7 @@ export async function createAccount(form: FormData) {
   const t = await getT();
   const email = String(form.get('email') ?? '').trim().toLowerCase();
   const name = String(form.get('name') ?? '').trim();
-  if (!name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) redirect('/settings/accounts?new=1');
+  if (!name || !EMAIL.test(email)) redirect('/settings/accounts?new=1');
   const u = await withTenant(ws.id, async (tx) => {
     const u = await insertAccount(tx, ws, { name, email, role: form.get('role') === 'admin' ? 'admin' : 'member', totpRequired: form.get('require2fa') === 'on' }, form.getAll('groups').map(String));
     if (u && form.get('sendInvite') === 'on') await invite(tx, ws, u, t);
@@ -81,8 +86,28 @@ export async function accountAction(form: FormData) {
     if (action === 'require_2fa') await set({ totpRequired: true });
     if (action === 'drop_2fa') await set({ totpRequired: false, totpSecret: null });
     if (action === 'resend') await invite(tx, ws, target, t);
+    if (action === 'reset_password') await invite(tx, ws, target, t, true);
+    if (action === 'logout') await tx.delete(authToken).where(and(eq(authToken.userId, target.id), eq(authToken.kind, 'session')));
     return null;
   });
-  if (!result && action === 'disable') await publish(ws.id, [targetId], { type: 'logout' });
+  if (!result && (action === 'disable' || action === 'logout')) await publish(ws.id, [targetId], { type: 'logout' });
   redirect(`/settings/accounts?msg=${result ? `error.${result}` : 'done'}`);
+}
+
+// Name and e-mail; role, status and 2FA stay in the row menu. Admins may edit their own account too.
+export async function editAccount(form: FormData) {
+  const { workspace: ws } = await requireAdmin();
+  const id = String(form.get('userId'));
+  const name = String(form.get('name') ?? '').trim().slice(0, 80);
+  const email = String(form.get('email') ?? '').trim().toLowerCase();
+  if (!name || !EMAIL.test(email)) redirect(`/settings/accounts?edit=${id}&msg=error.invalid`);
+  const result = await withTenant(ws.id, async (tx) => {
+    const [target] = await tx.select({ id: user.id }).from(user).where(and(eq(user.id, id), ne(user.role, 'guest')));
+    if (!target) return 'error.forbidden';
+    const [taken] = await tx.select({ id: user.id }).from(user).where(and(eq(user.email, email), ne(user.id, id)));
+    if (taken) return 'exists';
+    await tx.update(user).set({ name, email }).where(eq(user.id, id));
+    return null;
+  });
+  redirect(result ? `/settings/accounts?edit=${id}&msg=${result}` : '/settings/accounts?msg=done');
 }

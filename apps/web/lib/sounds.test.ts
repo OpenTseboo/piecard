@@ -41,6 +41,9 @@ test('message level and mentions', () => {
   assert.equal(messageLevel(base, 'room', 'tom', false), 'off');
   assert.equal(mentions('Hi @lena kannst du?', 'Lena Hoffmann'), true);
   assert.equal(mentions('Hi Lena', 'Lena Hoffmann'), false);
+  assert.equal(mentions('@Raum bitte lesen', 'Lena Hoffmann'), true);
+  assert.equal(mentions('@room', 'Lena Hoffmann'), true);
+  assert.equal(mentions('@raumplan', 'Lena Hoffmann'), false);
 });
 
 test('drop a tone everywhere', () => {
