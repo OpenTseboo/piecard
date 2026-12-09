@@ -65,7 +65,7 @@ button { cursor: pointer; }
 .notice.error { border-color: var(--danger); }
 .badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
 .guest-badge { height: 22px; padding: 0 8px; border-radius: 6px; background: var(--guest-bg); color: var(--guest-fg); font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; }
-.avatar { position: relative; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; border-radius: 50%; }
+.avatar { position: relative; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; border-radius: 50%; background-size: cover !important; background-position: center !important; }
 .section-label { padding: 4px 10px; font-size: 12px; font-weight: 600; color: var(--faint); letter-spacing: .02em; text-transform: uppercase; }
 
 /* Dropdown menus on <details> */
@@ -623,3 +623,5 @@ table.rules td select { height: 34px; border-radius: 8px; border: 1px solid var(
 .tb-btn.on { background: var(--raised-2); color: var(--text); }
 .tb-sep { width: 1px; margin: 4px 4px; background: var(--border); }
 @media (max-width: 700px) { .editor-toolbar { flex-wrap: nowrap; overflow-x: auto; } }
+
+.avatar-edit { display: flex; flex-direction: column; align-items: center; gap: 8px; }

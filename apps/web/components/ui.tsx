@@ -72,7 +72,7 @@ export function Avatar({ id, name, size = 22, children }: { id: string; name: st
   for (const c of id) h = (h * 31 + c.charCodeAt(0)) | 0;
   const [bg, fg] = palette[Math.abs(h) % palette.length];
   return (
-    <span className="avatar" aria-hidden="true" style={{ width: size, height: size, background: bg, color: fg, fontSize: Math.round(size * 0.38) }}>
+    <span className="avatar" data-u={id} aria-hidden="true" style={{ width: size, height: size, background: bg, color: fg, fontSize: Math.round(size * 0.38) }}>
       {initials(name)}{children}
     </span>
   );

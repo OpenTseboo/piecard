@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { logout } from '@/app/auth/actions';
 import { AutoForm } from '@/components/AutoForm';
 import { Group, Row, SetPage } from '@/components/SettingsUi';
-import { Avatar } from '@/components/ui';
+import { AvatarEdit } from '@/components/AvatarEdit';
 import { hashPassword, requireUser, verifyPassword } from '@/lib/auth';
 import { withTenant } from '@/lib/db';
 import { getT } from '@/lib/i18n-server';
@@ -45,7 +45,7 @@ export default async function Profile({ searchParams }: { searchParams: Promise<
       {err && <div className="notice error" role="alert">{t(err === 'current' ? 'profile.wrongCurrent' : 'invite.mismatch')}</div>}
       <Group>
         <div className="profile-hero">
-          <Avatar id={me.id} name={me.name} size={64} />
+          <AvatarEdit id={me.id} name={me.name} has={!!me.avatarKey} />
           <div className="grow stack" style={{ gap: 2 }}>
             <h2>{me.name}</h2>
             <span className="muted">{[role, ws.name].join(' · ')}</span>

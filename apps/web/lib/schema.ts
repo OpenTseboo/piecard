@@ -40,6 +40,7 @@ export const user = pgTable('user', {
   // placeholder e-mail. status invited = waiting room, active = admitted, disabled = declined, revoked or call over.
   inviteLinkId: uuid().references((): AnyPgColumn => inviteLink.id, { onDelete: 'set null' }),
   company: text(),
+  avatarKey: text(), // profile picture in the upload dir (<workspace>/<uuid>), 256 px square; new key per upload
   createdAt: ts().notNull().defaultNow(),
 }, (t) => [unique().on(t.workspaceId, t.email), tenant()]);
 

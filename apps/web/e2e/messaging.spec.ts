@@ -196,3 +196,30 @@ test('editor: formatting is stored as Markdown, checklists are shared', async ({
   await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1); // Lena may load it: bound to the message
   await expect(log.locator('.msg', { has: img }).locator('.att-list')).toHaveCount(0);
 });
+
+test('profile picture: upload, others see it, remove', async ({ browser }) => {
+  const arvid = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  const lena = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  await login(arvid, 'arvid@m2.example');
+  await login(lena, 'lena@m2.example');
+  const [{ id }] = await sql`select id from "user" where email = 'arvid@m2.example'`;
+  const bg = (page: typeof arvid) => page.locator(`.avatar[data-u="${id}"]`).first().evaluate((e) => getComputedStyle(e).backgroundImage);
+
+  await arvid.goto('/settings/profile');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await arvid.getByLabel('Profilbild').setInputFiles({ name: 'ich.png', mimeType: 'image/png', buffer: png });
+  await expect(arvid.getByText('Profilbild gespeichert')).toBeVisible();
+  await expect.poll(() => bg(arvid)).toContain('/api/avatar/');
+
+  await lena.goto('/new');
+  await lena.getByLabel(/Arvid H\./).check();
+  await lena.getByRole('button', { name: 'Starten' }).click();
+  await expect.poll(() => bg(lena)).toContain('/api/avatar/');
+  const url = (await bg(lena)).match(/url\("?([^")]+)/)![1];
+  expect((await lena.request.get(url)).status()).toBe(200);
+
+  await arvid.getByRole('button', { name: 'Entfernen' }).click();
+  await expect(arvid.getByText('Profilbild entfernt')).toBeVisible();
+  await expect.poll(() => bg(arvid)).toBe('none');
+  expect((await lena.request.get(url)).status()).toBe(404);
+});

@@ -23,8 +23,10 @@ export async function cleanup(now = Date.now()) {
       if (ids.length) {
         await tx.delete(authToken).where(inArray(authToken.userId, ids));
         await tx.delete(participant).where(inArray(participant.userId, ids));
+        const pics = await tx.select({ key: user.avatarKey }).from(user).where(inArray(user.id, ids));
         await tx.update(user).set({ name: FORMER_GUEST, email: sql`'former-' || ${user.id} || '@guest.invalid'`, company: null,
-          passwordHash: null, totpSecret: null, inviteLinkId: null }).where(inArray(user.id, ids));
+          passwordHash: null, totpSecret: null, inviteLinkId: null, avatarKey: null }).where(inArray(user.id, ids));
+        await Promise.all(pics.map((p) => p.key && rm(filePath(p.key), { force: true })));
       }
       // Voice transcripts left pending by a restart (a run times out after 30 min).
       return tx.select({ id: attachment.id }).from(attachment).where(and(eq(attachment.kind, 'voice'), isNull(attachment.transcript),
