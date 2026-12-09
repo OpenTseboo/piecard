@@ -2,7 +2,7 @@
 # which the installed apps poll for updates (see plugins.updater in apps/desktop/src-tauri/tauri.conf.json).
 # Release: bump the version in tauri.conf.json, Cargo.toml and package.json, then push a tag desktop-v<version>.
 #
-# Releases stay in this private repo; the apps download them with a read token (see update_token in main.rs).
+# Releases are public in this repo; the apps fetch releases/latest/download/latest.json (endpoint in tauri.conf.json).
 # Secrets: TAURI_SIGNING_PRIVATE_KEY (+ _PASSWORD, may be empty) = the updater key.
 name: desktop
 
