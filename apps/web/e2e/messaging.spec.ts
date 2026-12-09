@@ -108,3 +108,39 @@ test('quote, reactions, edit, delete and threads sync live', async ({ browser })
   await expect(arvid.getByLabel(/Gesehen von/)).toHaveCount(0);
   await sql`update "user" set sounds = sounds - 'dndUntil' where email = 'lena@m2.example'`;
 });
+
+test('appear offline: no presence, typing or read receipts until back online', async ({ browser }) => {
+  const arvid = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  const lena = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  await login(arvid, 'arvid@m2.example');
+  await login(lena, 'lena@m2.example');
+  for (const [page, other] of [[arvid, /Lena Hoffmann/], [lena, /Arvid H\./]] as const) {
+    await page.goto('/new');
+    await page.getByLabel(other).check();
+    await page.getByRole('button', { name: 'Starten' }).click();
+  }
+  const status = arvid.locator('.person-status').first();
+  await expect(status).toHaveText('Online');
+
+  await lena.getByLabel('Konto').click();
+  await lena.getByRole('group', { name: 'Als offline anzeigen' }).getByRole('button', { name: 'Bis ausgeschaltet' }).click();
+  await expect(lena.getByText('Wird als offline angezeigt')).toBeVisible();
+  await expect(status).not.toHaveText('Online');
+
+  await lena.getByLabel('Nachricht an Arvid H.').pressSequentially('tippe', { delay: 100 });
+  await arvid.waitForTimeout(1500);
+  await expect(arvid.getByText('Lena schreibt …')).toHaveCount(0);
+  await lena.getByLabel('Nachricht an Arvid H.').fill('');
+
+  await arvid.getByLabel('Nachricht an Lena Hoffmann').fill('Bist du da?');
+  await arvid.keyboard.press('Enter');
+  await expect(lena.getByRole('log')).toContainText('Bist du da?');
+  await expect.poll(async () => (await sql`select p.last_read_message_id = (select max(id) from message where conversation_id = p.conversation_id) ok
+    from participant p join "user" u on u.id = p.user_id where u.email = 'lena@m2.example' and p.conversation_id = (select conversation_id from message where body->>'text' = 'Bist du da?')`)[0].ok).toBe(true);
+  await arvid.reload();
+  await expect(arvid.getByRole('log')).toContainText('Bist du da?');
+  await expect(arvid.getByLabel(/Gesehen von/)).toHaveCount(0);
+
+  await lena.getByRole('button', { name: 'Wieder online anzeigen' }).click(); // menu is still open
+  await expect(arvid.locator('.person-status').first()).toHaveText('Online');
+});

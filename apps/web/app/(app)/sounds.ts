@@ -23,12 +23,17 @@ async function store(update: (s: Sounds, tones: string[]) => Sounds) {
 }
 
 export async function saveSounds(next: Sounds) {
-  return store((cur) => ({ ...next, dndUntil: cur.dndUntil })); // dnd has its own action (status menu)
+  return store((cur) => ({ ...next, dndUntil: cur.dndUntil, offlineUntil: cur.offlineUntil })); // both have their own action (status menu)
 }
 
 // minutes: 60 = 1 h, 'tomorrow' = until 08:00 tomorrow (device time, sent as ISO), 'forever', null = off.
 export async function setDnd(until: string | 'forever' | null) {
   return store((s) => ({ ...s, dndUntil: until === 'forever' ? FOREVER : until }));
+}
+
+// Same values as setDnd.
+export async function setOffline(until: string | 'forever' | null) {
+  return store((s) => ({ ...s, offlineUntil: until === 'forever' ? FOREVER : until }));
 }
 
 // A tone in use is only deleted with force: then it is reset to the default wherever it was assigned.

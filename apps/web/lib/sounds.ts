@@ -9,13 +9,14 @@ export type Sounds = {
   volume: number; // ringing, 0–100 (separate from the call volume)
   messageSound: 'tropfen' | 'klick' | 'none';
   dndUntil: string | null; // manual "do not disturb"; far future = until switched off
+  offlineUntil: string | null; // "appear offline": no presence, read receipts or typing for others; same format
   schedule: { on: boolean; from: string; to: string; weekend: boolean }; // "HH:MM", local time of the device
   repeatThrough: boolean; // the same person twice within 3 min rings through
   rules: Record<string, Rule & { kind: 'person' | 'room' }>; // key: user id or conversation id
 };
 
 export const DEFAULTS: Sounds = {
-  tone: 'nordlicht', volume: 80, messageSound: 'tropfen', dndUntil: null,
+  tone: 'nordlicht', volume: 80, messageSound: 'tropfen', dndUntil: null, offlineUntil: null,
   schedule: { on: false, from: '19:00', to: '08:00', weekend: true }, repeatThrough: true, rules: {},
 };
 export const FOREVER = '9999-12-31T00:00:00.000Z';
@@ -30,6 +31,8 @@ export function pickTone(s: Sounds, from: string, conversationId: string): { ton
   if (s.rules[conversationId]?.tone) return { tone: s.rules[conversationId].tone!, source: 'room' };
   return { tone: s.tone, source: 'default' };
 }
+
+export const appearOffline = (s: Sounds, now: Date) => !!s.offlineUntil && new Date(s.offlineUntil) > now;
 
 const minutes = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
 
@@ -76,6 +79,7 @@ export function dropTone(s: Sounds, tone: string): Sounds {
 const LEVELS = ['all', 'mentions', 'off'];
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ID = /^[0-9a-f-]{36}$/i;
+const iso = (v: unknown) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
 export function clean(x: unknown, tones: string[]): Sounds {
   const s = (x && typeof x === 'object' ? x : {}) as Record<string, any>;
   const tone = (v: unknown) => (typeof v === 'string' && ((BUILTIN as readonly string[]).includes(v) || tones.includes(v)) ? v : undefined);
@@ -89,7 +93,8 @@ export function clean(x: unknown, tones: string[]): Sounds {
     tone: tone(s.tone) ?? DEFAULTS.tone,
     volume: Number.isFinite(s.volume) ? Math.round(Math.max(0, Math.min(100, s.volume))) : DEFAULTS.volume,
     messageSound: ['tropfen', 'klick', 'none'].includes(s.messageSound) ? s.messageSound : DEFAULTS.messageSound,
-    dndUntil: typeof s.dndUntil === 'string' && !Number.isNaN(Date.parse(s.dndUntil)) ? new Date(s.dndUntil).toISOString() : null,
+    dndUntil: iso(s.dndUntil),
+    offlineUntil: iso(s.offlineUntil),
     schedule: { on: sch.on === true, from: HHMM.test(sch.from) ? sch.from : DEFAULTS.schedule.from, to: HHMM.test(sch.to) ? sch.to : DEFAULTS.schedule.to, weekend: sch.weekend !== false },
     repeatThrough: s.repeatThrough !== false,
     rules,

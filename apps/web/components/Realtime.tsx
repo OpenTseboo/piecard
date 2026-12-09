@@ -14,15 +14,19 @@ const onlineSubs = new Set<() => void>();
 const setOnline = (v: boolean) => { online = v; onlineSubs.forEach((f) => f()); };
 export const useOnline = () => useSyncExternalStore((f) => (onlineSubs.add(f), () => onlineSubs.delete(f)), () => online, () => true);
 
-// Presence of others (from realtime: snapshot on connect, then changes) and my own dnd flag, re-sent on every connect.
+// Presence of others (from realtime: snapshot on connect, then changes) and my own dnd/offline flags, re-sent on every connect.
 type Presence = 'online' | 'dnd' | 'offline';
 let presence: Record<string, Presence> = {};
 const presenceSubs = new Set<() => void>();
 export const usePresence = (id: string) => useSyncExternalStore((f) => (presenceSubs.add(f), () => presenceSubs.delete(f)), () => presence[id] ?? 'offline', () => 'offline' as Presence);
-let socket: WebSocket | null = null, myDnd = false;
+let socket: WebSocket | null = null, myDnd = false, myOffline = false;
 export function setMyDnd(on: boolean) {
   myDnd = on;
   if (socket?.readyState === 1) socket.send(JSON.stringify({ type: 'dnd', on }));
+}
+export function setMyOffline(on: boolean) {
+  myOffline = on;
+  if (socket?.readyState === 1) socket.send(JSON.stringify({ type: 'offline', on }));
 }
 
 export function useRealtime(fn: (e: ClientEvent) => void) {
@@ -49,7 +53,7 @@ export function RealtimeConnection({ url }: { url: string }) {
     async function connect() {
       let token: string;
       try { token = await realtimeToken(); } catch { setOnline(false); return schedule(); }
-      ws = new WebSocket(`${socketUrl(url)}?token=${encodeURIComponent(token)}`);
+      ws = new WebSocket(`${socketUrl(url)}?token=${encodeURIComponent(token)}${myOffline ? '&offline=1' : ''}`);
       socket = ws;
       ws.onopen = () => { retry = 0; setOnline(true); presence = {}; if (myDnd) setMyDnd(true); emit({ type: 'open' }); };
       ws.onmessage = (m) => {

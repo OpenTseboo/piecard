@@ -9,7 +9,7 @@ import { canAddMembers, canCreateConversation, canEditRoom, kindFor, validateNew
 import { publish, rateLimited, realtimeToken as issueRt } from '@/lib/redis';
 import { attachment, conversation, inviteLink, message, participant, reaction, user } from '@/lib/schema';
 import { disableGuests } from '@/lib/guests';
-import { inDnd, withDefaults } from '@/lib/sounds';
+import { appearOffline, inDnd, withDefaults } from '@/lib/sounds';
 
 export async function realtimeToken() {
   const s = await requireUser();
@@ -19,7 +19,7 @@ export async function realtimeToken() {
 // "X is typing": the client calls this at most every 3 s while typing.
 export async function typing(conversationId: string, threadRootId: number | null) {
   const { user: me, workspace: ws } = await requireUser();
-  if (await rateLimited(`typing:${me.id}`, 40, 60)) return;
+  if (appearOffline(withDefaults(me.sounds), new Date()) || await rateLimited(`typing:${me.id}`, 40, 60)) return;
   const ids = await withTenant(ws.id, async (tx) => (await isParticipant(tx, conversationId, me.id)) ? memberIds(tx, conversationId) : []);
   await publish(ws.id, ids.filter((x) => x !== me.id), { type: 'typing', conversationId, threadRootId, userId: me.id, name: me.name });
 }
@@ -135,10 +135,11 @@ export async function fetchMessages(conversationId: string, opts: { before?: num
 }
 
 // Receipts go out only when both sides have them on: readStates() filters the receiving side.
-// Own unread state always moves; the "seen" others get only outside "do not disturb" and with receipts on.
+// Own unread state always moves; the "seen" others get only with receipts on, outside "do not disturb" and "appear offline".
 export async function markRead(conversationId: string, messageId: number) {
   const { user: me, workspace: ws } = await requireUser();
-  const visible = me.readReceipts && !inDnd(withDefaults(me.sounds), new Date());
+  const s = withDefaults(me.sounds), now = new Date();
+  const visible = me.readReceipts && !inDnd(s, now) && !appearOffline(s, now);
   const res = await withTenant(ws.id, async (tx) => {
     const mine = and(eq(participant.conversationId, conversationId), eq(participant.userId, me.id));
     await tx.update(participant).set({ lastReadMessageId: messageId }).where(and(mine, lt(participant.lastReadMessageId, messageId)));

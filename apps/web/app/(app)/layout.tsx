@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { RealtimeConnection } from '@/components/Realtime';
 import { IncomingCall } from '@/components/call/IncomingCall';
 import { Sidebar } from '@/components/Sidebar';
-import { DndMenu, SoundsProvider, StatusDot } from '@/components/Sounds';
+import { DndMenu, OfflineMenu, SoundsProvider, StatusDot } from '@/components/Sounds';
 import { Avatar, Icon, initials, Logo } from '@/components/ui';
 import { requireUser } from '@/lib/auth';
 import { getMyConversations } from '@/lib/chat';
@@ -38,7 +38,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </summary>
           <div className="menu-list up">
             <div style={{ padding: '6px 10px' }}><b>{me.name}</b><div className="faint" style={{ fontSize: 12 }}>{me.email}</div></div>
-            {me.role !== 'guest' && <DndMenu />}
+            {me.role !== 'guest' && <><DndMenu /><OfflineMenu /></>}
             <form action={logout}><button style={{ width: '100%' }}>{t('rail.logout')}</button></form>
           </div>
         </details>

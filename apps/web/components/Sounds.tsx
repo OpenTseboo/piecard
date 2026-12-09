@@ -1,11 +1,11 @@
 'use client';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { setDnd } from '@/app/(app)/sounds';
-import { inDnd, mentions, messageLevel, type Sounds } from '@/lib/sounds';
-import type { T } from '@/lib/i18n';
+import { setDnd, setOffline } from '@/app/(app)/sounds';
+import { appearOffline, inDnd, mentions, messageLevel, type Sounds } from '@/lib/sounds';
+import type { Key, T } from '@/lib/i18n';
 import { useT } from './I18n';
-import { setMyDnd, useRealtime } from './Realtime';
+import { setMyDnd, setMyOffline, useRealtime } from './Realtime';
 import { audioReady, isBuiltin, playMessageSound } from './tones';
 
 type Tone = { id: string; name: string };
@@ -51,7 +51,7 @@ export function SoundsProvider({ sounds, tones, me, convs, children }: {
 
   // Others see my moon: tell realtime whenever dnd flips (schedule included, checked every 30 s).
   useEffect(() => {
-    const tick = () => setMyDnd(inDnd(sounds, new Date()));
+    const tick = () => { const now = new Date(); setMyDnd(inDnd(sounds, now)); setMyOffline(appearOffline(sounds, now)); };
     tick();
     const i = setInterval(tick, 30_000);
     return () => clearInterval(i);
@@ -62,15 +62,35 @@ export function SoundsProvider({ sounds, tones, me, convs, children }: {
 
 const tomorrow8 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(8, 0, 0, 0); return d.toISOString(); };
 
-// Status dot on my avatar (moon during "do not disturb").
+// Status dot on my avatar (moon during "do not disturb", hollow while appearing offline).
 export function StatusDot() {
   const { sounds } = useSounds();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const i = setInterval(() => setNow(new Date()), 30_000); return () => clearInterval(i); }, []);
-  const dnd = inDnd(sounds, now);
-  return dnd
+  if (appearOffline(sounds, now)) return <span className="status-dot off" aria-hidden />;
+  return inDnd(sounds, now)
     ? <span className="status-dot moon" aria-hidden>☾</span>
     : <span className="status-dot" aria-hidden />;
+}
+
+const untilLabel = (iso: string, t: T, on: Key, until: Key) =>
+  iso.startsWith('9999') ? t(on) : t(until, { time: new Date(iso).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) });
+
+// "Appear offline" entries of the account menu: others see me offline, get no read receipts and no typing.
+export function OfflineMenu() {
+  const t = useT();
+  const { sounds } = useSounds();
+  const on = appearOffline(sounds, new Date());
+  return <div role="group" aria-label={t('offline.label')}>
+    <div className="section-label" style={{ padding: '6px 10px 2px' }}>{on ? untilLabel(sounds.offlineUntil!, t, 'offline.on', 'offline.until') : t('offline.label')}</div>
+    {on
+      ? <button type="button" onClick={() => setOffline(null)}>{t('offline.off')}</button>
+      : <>
+        <button type="button" onClick={() => setOffline(new Date(Date.now() + 3_600_000).toISOString())}>{t('dnd.h1')}</button>
+        <button type="button" onClick={() => setOffline(tomorrow8())}>{t('dnd.tomorrow')}</button>
+        <button type="button" onClick={() => setOffline('forever')}>{t('dnd.forever')}</button>
+      </>}
+  </div>;
 }
 
 // "Do not disturb" entries of the account menu.
@@ -79,8 +99,8 @@ export function DndMenu() {
   const { sounds } = useSounds();
   const manual = sounds.dndUntil && new Date(sounds.dndUntil) > new Date();
   const label = !manual ? (inDnd(sounds, new Date()) ? t('dnd.scheduled') : null)
-    : sounds.dndUntil!.startsWith('9999') ? t('dnd.on') : t('dnd.until', { time: new Date(sounds.dndUntil!).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) });
-  return <>
+    : untilLabel(sounds.dndUntil!, t, 'dnd.on', 'dnd.until');
+  return <div role="group" aria-label={t('dnd.label')}>
     <div className="section-label" style={{ padding: '6px 10px 2px' }}>{label ?? t('dnd.label')}</div>
     {manual
       ? <button type="button" onClick={() => setDnd(null)}>{t('dnd.off')}</button>
@@ -89,5 +109,5 @@ export function DndMenu() {
         <button type="button" onClick={() => setDnd(tomorrow8())}>{t('dnd.tomorrow')}</button>
         <button type="button" onClick={() => setDnd('forever')}>{t('dnd.forever')}</button>
       </>}
-  </>;
+  </div>;
 }

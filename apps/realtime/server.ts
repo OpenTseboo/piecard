@@ -11,13 +11,14 @@ if (!secret) throw new Error('REALTIME_SECRET missing');
 const sockets = new Map<string, Set<WebSocket>>();
 const alive = new WeakSet<WebSocket>();
 const dnd = new WeakSet<WebSocket>(); // set by the client: {type:'dnd', on}
+const hidden = new WeakSet<WebSocket>(); // "appear offline": ?offline=1 on connect, then {type:'offline', on}
 const guests = new WeakSet<WebSocket>(); // guests get no presence of others
 
-// Presence: online while a socket is open, dnd if any socket says so. Lives in memory only.
+// Presence: online while a socket is open, dnd if any socket says so, offline if any socket hides. Memory only.
 type State = 'online' | 'dnd' | 'offline';
 const stateOf = (key: string): State => {
   const set = sockets.get(key);
-  return !set?.size ? 'offline' : [...set].some((s) => dnd.has(s)) ? 'dnd' : 'online';
+  return !set?.size || [...set].some((s) => hidden.has(s)) ? 'offline' : [...set].some((s) => dnd.has(s)) ? 'dnd' : 'online';
 };
 // ponytail: scans all socket keys per change; per-workspace index if a server holds many workspaces
 function workspaceKeys(w: string) { return [...sockets.keys()].filter((k) => k.startsWith(`${w}:`)); }
@@ -30,10 +31,12 @@ const http = createServer((_req, res) => res.end('ok'));
 const wss = new WebSocketServer({ server: http });
 
 wss.on('connection', (ws, req) => {
-  const claims = verify(new URL(req.url ?? '/', 'http://x').searchParams.get('token') ?? '', secret);
+  const q = new URL(req.url ?? '/', 'http://x').searchParams;
+  const claims = verify(q.get('token') ?? '', secret);
   if (!claims) return ws.close(4401, 'unauthorized');
   const key = `${claims.w}:${claims.u}`;
   const before = stateOf(key);
+  if (q.get('offline') === '1') hidden.add(ws); // before joining, so others never see a flash of "online"
   if (!sockets.has(key)) sockets.set(key, new Set());
   sockets.get(key)!.add(ws);
   alive.add(ws);
@@ -45,9 +48,10 @@ wss.on('connection', (ws, req) => {
   ws.on('message', (raw) => {
     let m: { type?: string; on?: boolean };
     try { m = JSON.parse(String(raw)); } catch { return; }
-    if (m.type !== 'dnd') return;
+    const flag = m.type === 'dnd' ? dnd : m.type === 'offline' ? hidden : null;
+    if (!flag) return;
     const prev = stateOf(key);
-    if (m.on) dnd.add(ws); else dnd.delete(ws);
+    if (m.on) flag.add(ws); else flag.delete(ws);
     changed(prev);
   });
   ws.on('close', () => {

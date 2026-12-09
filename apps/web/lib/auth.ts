@@ -5,6 +5,7 @@ import { notFound, redirect } from 'next/navigation';
 import { cache } from 'react';
 import { withTenant, type Tx } from './db';
 import { authToken, user } from './schema';
+import { appearOffline, withDefaults } from './sounds';
 import { getWorkspace, origin } from './tenant';
 
 const COOKIE = 'pc_session';
@@ -76,7 +77,8 @@ export const getSession = cache(async () => {
     const [row] = await tx.select({ session: authToken, user }).from(authToken).innerJoin(user, eq(user.id, authToken.userId))
       .where(and(eq(authToken.tokenHash, hashToken(token)), eq(authToken.kind, 'session'), gt(authToken.expiresAt, new Date()), eq(user.status, 'active')));
     if (!row) return null;
-    if (!row.user.lastActiveAt || Date.now() - row.user.lastActiveAt.getTime() > 5 * 60_000) {
+    const stale = !row.user.lastActiveAt || Date.now() - row.user.lastActiveAt.getTime() > 5 * 60_000;
+    if (stale && !appearOffline(withDefaults(row.user.sounds), new Date())) { // "appear offline" freezes "last active"
       await tx.update(user).set({ lastActiveAt: new Date() }).where(eq(user.id, row.user.id));
     }
     return { ...row, workspace };

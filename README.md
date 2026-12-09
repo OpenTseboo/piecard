@@ -109,5 +109,12 @@ Rust 1.85 lokal: neue Abhängigkeiten mit `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERS
 - **Tipp-Indikator über eine Server-Action** (höchstens alle 3 s), die Mitgliedschaft prüft und an die anderen Mitglieder verteilt.
 - **Entwürfe nur lokal** (`localStorage` pro Unterhaltung und Thread), kein Abgleich zwischen Geräten.
 - **Markdown nur als kleine Teilmenge** (`lib/markdown.ts`): Codeblöcke, Inline-Code, fett, kursiv, durchgestrichen, Links. Keine Listen, Zitate, Überschriften; Vorschau und Benachrichtigungen zeigen den Rohtext.
-- **Lesebestätigung bei „Nicht stören“:** Der eigene Lesestand (`last_read_message_id`, für Ungelesen) und der sichtbare (`seen_message_id`, für „Gesehen von“) sind getrennt. Während „Nicht stören“ bewegt sich nur der eigene; erst beim nächsten Lesen danach sehen andere die Bestätigung. Eine eigene Nachricht setzt beide. Das spätere „Als offline anzeigen“ hängt sich an dieselbe Prüfung in `markRead`.
+- **Lesebestätigung bei „Nicht stören“:** Der eigene Lesestand (`last_read_message_id`, für Ungelesen) und der sichtbare (`seen_message_id`, für „Gesehen von“) sind getrennt. Während „Nicht stören“ bewegt sich nur der eigene; erst beim nächsten Lesen danach sehen andere die Bestätigung. Eine eigene Nachricht setzt beide.
+- **„Als offline anzeigen“** (Kontomenü: 1 Stunde, bis morgen 8 Uhr, bis ausgeschaltet) steht als `offlineUntil` in `user.sounds`. Der Server prüft es selbst: `markRead` sendet keine Bestätigung, `typing` verteilt nichts, „Zuletzt aktiv“ bleibt stehen. Der Realtime-Dienst meldet `offline`, sobald ein Socket des Nutzers sich versteckt (`?offline=1` schon beim Verbinden, danach `{type:'offline'}`). Nachrichten, Anrufe und Klingeln kommen normal an; wer schreibt, setzt wie bei „Nicht stören“ seinen Lesestand sichtbar.
 - **Später:** Settings-Bereiche Audio & Video und Aufbewahrung, 2FA selbst einschalten, TOTP-Replay-Schutz.
+- **Backlog Web:**
+  - Profilbild hochladen (statt Initialen), sichtbar in Avatar, Profilkarte und Sidebar.
+  - Konten als Admin bearbeiten: Name, E-Mail, Rolle, Status, Passwort zurücksetzen, Sitzungen beenden.
+  - MCP-Server: Unterhaltungen lesen, suchen und Nachrichten senden für KI-Clients, mit eigenen Tokens pro Nutzer.
+  - Gordi-Anbindung (optional, pro Workspace): Ticket aus einer Nachricht anlegen, Ticket-Links als Karte zeigen, Gordi-Mails und Ticket-Ereignisse in einen Raum leiten.
+  - Status-Text und Abwesend-Erkennung, „Später erinnern“ an Nachrichten, @raum-Erwähnung, Konto selbst löschen.

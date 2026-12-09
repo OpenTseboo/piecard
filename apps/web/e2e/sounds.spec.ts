@@ -57,7 +57,7 @@ test('do not disturb: only exceptions ring through, with their tone', async ({ b
   const arvid = await (await browser.newContext({ locale: 'de-DE' })).newPage();
   await login(sql, arvid, 'arvid@m5.example');
   await arvid.getByLabel('Konto').click();
-  await arvid.getByRole('button', { name: 'Bis ausgeschaltet' }).click();
+  await arvid.getByRole('group', { name: 'Nicht stören' }).getByRole('button', { name: 'Bis ausgeschaltet' }).click();
   await expect(arvid.getByText('Nicht stören ist an')).toBeVisible();
   await sql`update "user" set sounds = jsonb_set(sounds, '{rules}', jsonb_build_object(l.id::text, '{"kind":"person","tone":"puls","ringThrough":true}'::jsonb))
     from (select id from "user" where email = 'lena@m5.example') l where email = 'arvid@m5.example'`;
