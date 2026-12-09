@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clean, dropTone, inDnd, mentions, messageLevel, pickTone, shouldRing, usesOf, withDefaults } from './sounds.ts';
+import { clean, dropTone, inDnd, mentions, messageLevel, phoneRing, pickTone, shouldRing, usesOf, withDefaults, FOREVER } from './sounds.ts';
 
 const at = (iso: string) => new Date(iso); // local time (TZ of the test run)
 const base = withDefaults({ rules: { lena: { kind: 'person', tone: 'glas' }, room: { kind: 'room', tone: 'own1', messages: 'off' } } });
@@ -47,7 +47,7 @@ test('message level and mentions', () => {
 });
 
 test('drop a tone everywhere', () => {
-  assert.deepEqual(usesOf(base, 'own1'), { default: false, rules: [{ id: 'room', kind: 'room' }] });
+  assert.deepEqual(usesOf(base, 'own1'), { default: false, phone: false, rules: [{ id: 'room', kind: 'room' }] });
   const s = dropTone({ ...base, tone: 'own1' }, 'own1');
   assert.equal(s.tone, 'nordlicht');
   assert.equal(s.rules.room.tone, undefined);
@@ -66,4 +66,48 @@ test('clean drops unknown tones, bad values and foreign keys', () => {
   assert.deepEqual(Object.keys(s.rules), [id]);
   assert.deepEqual(s.rules[id], { kind: 'person', tone: 'own1', messages: 'all', ringThrough: undefined });
   assert.equal('extra' in s, false);
+});
+
+const now = at('2026-12-08T22:00:00');
+const dndOn = { ...base, dndUntil: FOREVER };
+
+test('phone: contact tone before phone default', () => {
+  assert.deepEqual(phoneRing(base, { tone: 'glas', ringThrough: false }, now, { inCall: false }), { ring: true, tone: 'glas' });
+  assert.deepEqual(phoneRing(base, { tone: null, ringThrough: false }, now, { inCall: false }), { ring: true, tone: 'klassik' });
+});
+
+test('phone: dnd silences unless ringThrough', () => {
+  assert.equal(phoneRing(dndOn, { tone: null, ringThrough: false }, now, { inCall: false }).ring, false);
+  assert.equal(phoneRing(dndOn, { tone: null, ringThrough: true }, now, { inCall: false }).ring, true);
+  assert.equal(phoneRing(dndOn, null, now, { inCall: false }).ring, false);
+});
+
+test('phone: phoneDnd off rings in dnd', () => {
+  assert.equal(phoneRing({ ...dndOn, phoneDnd: false }, null, now, { inCall: false }).ring, true);
+});
+
+test('phone: unknown silent', () => {
+  assert.equal(phoneRing({ ...base, phoneUnknownSilent: true }, null, now, { inCall: false }).ring, false);
+  assert.equal(phoneRing({ ...base, phoneUnknownSilent: true }, { tone: null, ringThrough: false }, now, { inCall: false }).ring, true);
+});
+
+test('phone: waiting off while in call', () => {
+  assert.equal(phoneRing({ ...base, phoneWaiting: false }, null, now, { inCall: true }).ring, false);
+  assert.equal(phoneRing(base, null, now, { inCall: true }).ring, true);
+});
+
+test('phone: repeat within 3 min rings through', () => {
+  assert.equal(phoneRing(dndOn, null, now, { inCall: false, lastRing: now.getTime() - 60_000 }).ring, true);
+  assert.equal(phoneRing(dndOn, null, now, { inCall: false, lastRing: now.getTime() - 4 * 60_000 }).ring, false);
+});
+
+test('dropTone resets phoneTone to klassik', () => {
+  assert.equal(dropTone({ ...base, phoneTone: 'own1' }, 'own1').phoneTone, 'klassik');
+  assert.equal(usesOf({ ...base, phoneTone: 'own1' }, 'own1').phone, true);
+});
+
+test('clean keeps and sanitises phone fields', () => {
+  const s = clean({ phoneTone: 'evil', phoneDnd: false, phoneWaiting: 'x', phoneAllDevices: false, phoneUnknownSilent: true }, []);
+  assert.deepEqual([s.phoneTone, s.phoneDnd, s.phoneWaiting, s.phoneAllDevices, s.phoneUnknownSilent], ['klassik', false, true, false, true]);
+  assert.equal(clean({ phoneTone: 'own1' }, ['own1']).phoneTone, 'own1');
 });

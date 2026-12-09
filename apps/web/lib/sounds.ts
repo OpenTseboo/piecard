@@ -1,7 +1,7 @@
 // Ringtones, "do not disturb" and notification levels. Pure: used by the client (IncomingCall, Notifier) and the
 // settings page. Stored per user in user.sounds (jsonb), synced to every device via the 'sounds' realtime event.
 
-export const BUILTIN = ['nordlicht', 'glas', 'puls', 'welle', 'retro'] as const;
+export const BUILTIN = ['nordlicht', 'glas', 'puls', 'welle', 'retro', 'klassik'] as const;
 export type Level = 'all' | 'mentions' | 'off';
 export type Rule = { tone?: string; messages?: Level; ringThrough?: boolean }; // unset: falls back
 export type Sounds = {
@@ -13,11 +13,17 @@ export type Sounds = {
   schedule: { on: boolean; from: string; to: string; weekend: boolean }; // "HH:MM", local time of the device
   repeatThrough: boolean; // the same person twice within 3 min rings through
   rules: Record<string, Rule & { kind: 'person' | 'room' }>; // key: user id or conversation id
+  phoneTone: string; // ringtone for phone calls (a contact's own tone wins)
+  phoneDnd: boolean; // do-not-disturb also silences phone calls
+  phoneWaiting: boolean; // ring during another call (call waiting)
+  phoneAllDevices: boolean; // ring on all devices, not just this one
+  phoneUnknownSilent: boolean; // callers not in the contacts do not ring
 };
 
 export const DEFAULTS: Sounds = {
   tone: 'nordlicht', volume: 80, messageSound: 'tropfen', dndUntil: null, offlineUntil: null,
   schedule: { on: false, from: '19:00', to: '08:00', weekend: true }, repeatThrough: true, rules: {},
+  phoneTone: 'klassik', phoneDnd: true, phoneWaiting: true, phoneAllDevices: true, phoneUnknownSilent: false,
 };
 export const FOREVER = '9999-12-31T00:00:00.000Z';
 export const REPEAT_MS = 3 * 60_000;
@@ -52,6 +58,15 @@ export function shouldRing(s: Sounds, from: string, conversationId: string, now:
   return s.repeatThrough && lastRing != null && now.getTime() - lastRing < REPEAT_MS;
 }
 
+// Phone call: contact tone before phone default; contact == null means an unknown caller.
+export function phoneRing(s: Sounds, contact: { tone: string | null; ringThrough: boolean } | null, now: Date, opts: { lastRing?: number; inCall: boolean }): { ring: boolean; tone: string } {
+  const tone = contact?.tone || s.phoneTone;
+  if (!contact && s.phoneUnknownSilent) return { ring: false, tone };
+  if (opts.inCall && !s.phoneWaiting) return { ring: false, tone };
+  if (s.phoneDnd && inDnd(s, now) && !contact?.ringThrough && !(s.repeatThrough && opts.lastRing != null && now.getTime() - opts.lastRing < REPEAT_MS)) return { ring: false, tone };
+  return { ring: true, tone };
+}
+
 // Conversation rule, then a rule for the author, then the default: DMs all, everything else only mentions.
 export function messageLevel(s: Sounds, conversationId: string, authorId: string, dm: boolean): Level {
   return s.rules[conversationId]?.messages ?? s.rules[authorId]?.messages ?? (dm ? 'all' : 'mentions');
@@ -69,13 +84,14 @@ export function mentions(text: string, myName: string): boolean {
 // Where a tone is assigned (for "used in 1 room – reset there to default?").
 export const usesOf = (s: Sounds, tone: string) => ({
   default: s.tone === tone,
+  phone: s.phoneTone === tone,
   rules: Object.entries(s.rules).filter(([, r]) => r.tone === tone).map(([k, r]) => ({ id: k, kind: r.kind })),
 });
 
 // Removes a tone everywhere: default falls back to Nordlicht, rules lose their tone.
 export function dropTone(s: Sounds, tone: string): Sounds {
   const rules = Object.fromEntries(Object.entries(s.rules).map(([k, r]) => [k, r.tone === tone ? { ...r, tone: undefined } : r]));
-  return { ...s, tone: s.tone === tone ? DEFAULTS.tone : s.tone, rules };
+  return { ...s, tone: s.tone === tone ? DEFAULTS.tone : s.tone, phoneTone: s.phoneTone === tone ? DEFAULTS.phoneTone : s.phoneTone, rules };
 }
 
 // Settings from the client are untrusted: keep only known fields with valid values.
@@ -101,5 +117,10 @@ export function clean(x: unknown, tones: string[]): Sounds {
     schedule: { on: sch.on === true, from: HHMM.test(sch.from) ? sch.from : DEFAULTS.schedule.from, to: HHMM.test(sch.to) ? sch.to : DEFAULTS.schedule.to, weekend: sch.weekend !== false },
     repeatThrough: s.repeatThrough !== false,
     rules,
+    phoneTone: tone(s.phoneTone) ?? DEFAULTS.phoneTone,
+    phoneDnd: s.phoneDnd !== false,
+    phoneWaiting: s.phoneWaiting !== false,
+    phoneAllDevices: s.phoneAllDevices !== false,
+    phoneUnknownSilent: s.phoneUnknownSilent === true,
   };
 }
