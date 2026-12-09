@@ -52,7 +52,9 @@ export default async function ConversationPage({ params, searchParams }: { param
       : [],
     // For the intro and the DM header: when the conversation started, who started it, when the other person was last here.
     await tx.select({ createdAt: conversation.createdAt, creator: user.name,
-      otherActive: other ? sql<string | null>`(select last_active_at from "user" where id = ${other.id})` : sql<null>`null` })
+      otherActive: other ? sql<string | null>`(select last_active_at from "user" where id = ${other.id})` : sql<null>`null`,
+      otherStatus: other && me.role !== 'guest' // guests see no presence, so no status either
+        ? sql<string | null>`(select status_text from "user" where id = ${other.id} and (status_until is null or status_until > now()))` : sql<null>`null` })
       .from(conversation).leftJoin(user, eq(user.id, conversation.createdBy)).where(eq(conversation.id, id)),
   ] as const);
   const locale = await getLocale();
@@ -89,7 +91,7 @@ export default async function ConversationPage({ params, searchParams }: { param
               {isRoom && <span className="row muted hide-narrow" style={{ gap: 4, fontSize: 12 }}><Icon name="lock" size={13} />{t('conv.inviteOnly')}</span>}
             </div>
             <div className="muted ellipsis" style={{ fontSize: 13 }}>{other
-              ? <>{other.guest != null && `${other.guest ? t('guest.badge', { company: other.guest }) : t('draw.guest')} · `}<PersonStatus id={other.id} lastActiveAt={otherActive} /></>
+              ? <>{other.guest != null && `${other.guest ? t('guest.badge', { company: other.guest }) : t('draw.guest')} · `}<PersonStatus id={other.id} lastActiveAt={otherActive} />{info.otherStatus && <> · <span className="dm-status">{info.otherStatus}</span></>}</>
               : [c.description, t('conv.members', { n: c.members.length })].filter(Boolean).join(' · ')}</div>
           </div>
           <Link href={`/c/${id}?details=1`} scroll={false} className="icon-btn narrow-only" aria-label={t('details.title')}><Icon name="users" /></Link>

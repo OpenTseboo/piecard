@@ -246,3 +246,60 @@ test('profile picture: upload, others see it, remove', async ({ browser }) => {
   await expect.poll(() => bg(arvid)).toBe('none');
   expect((await lena.request.get(url)).status()).toBe(404);
 });
+
+test('status text and remind me later', async ({ browser }) => {
+  const arvid = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  const lena = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  await login(arvid, 'arvid@m2.example');
+  await login(lena, 'lena@m2.example');
+
+  // Arvid sets a status that ends tonight
+  await arvid.goto('/');
+  await arvid.getByLabel('Konto').click();
+  const group = arvid.getByRole('group', { name: 'Status' });
+  await group.getByLabel('Status setzen').fill('🌴 Im Urlaub');
+  await group.getByRole('combobox', { name: 'Löschen' }).selectOption('today');
+  await group.getByRole('button', { name: 'Speichern' }).click();
+  await expect(group.getByRole('button', { name: 'Status entfernen' })).toBeVisible();
+  await expect(group).toContainText('bis');
+
+  // Lena sees it in the DM header and on the profile card
+  await lena.goto('/new');
+  await lena.getByLabel(/Arvid H\./).check();
+  await lena.getByRole('button', { name: 'Starten' }).click();
+  await expect(lena.locator('.main-head')).toContainText('🌴 Im Urlaub');
+  await lena.locator('.main-head').getByRole('button', { name: 'Arvid H.' }).click();
+  await expect(lena.getByRole('dialog', { name: 'Arvid H.' })).toContainText('🌴 Im Urlaub');
+  await lena.keyboard.press('Escape');
+
+  // Lena: remind me later of her own message
+  const box = lena.getByLabel('Nachricht an Arvid H.');
+  await box.fill('Angebot prüfen');
+  await box.press('Enter');
+  const msg = lena.locator('.msg', { hasText: 'Angebot prüfen' });
+  await msg.hover();
+  await msg.getByLabel('Mehr').click();
+  await msg.getByRole('button', { name: 'In 20 Minuten' }).click();
+  await expect(msg.locator('.msg-reminder')).toBeVisible();
+  const nav = lena.getByRole('link', { name: /Erinnerungen/ });
+  await expect(nav).toBeVisible();
+  await expect(nav.locator('.badge')).toHaveCount(0);
+
+  // Falls due in 2 s: the open client fires it, the sidebar counts it
+  await sql`update reminder set at = now() + interval '2 seconds'`;
+  await lena.reload();
+  await expect(lena.getByText('Erinnerung: Nachricht von Lena Hoffmann')).toBeVisible({ timeout: 10_000 });
+  await expect(nav.getByLabel('1 fällig')).toBeVisible();
+  await nav.click();
+  await expect(lena.getByRole('main')).toContainText('Fällig');
+  await lena.getByRole('main').getByRole('button', { name: 'Erledigt' }).click();
+  await expect(lena.getByText('Keine Erinnerungen')).toBeVisible();
+  await expect(nav).toHaveCount(0);
+
+  // Cleared status is gone for others
+  await arvid.getByRole('group', { name: 'Status' }).getByRole('button', { name: 'Status entfernen' }).click();
+  await expect(arvid.getByRole('group', { name: 'Status' }).getByRole('button', { name: 'Status entfernen' })).toHaveCount(0);
+  await lena.goBack();
+  await lena.reload();
+  await expect(lena.locator('.main-head')).not.toContainText('Im Urlaub');
+});

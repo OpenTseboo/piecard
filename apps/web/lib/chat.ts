@@ -5,7 +5,7 @@ import { runningCalls, type CallDto } from './calls';
 import { withTenant, type Tx } from './db';
 import type { Kind, RoomRole } from './permissions';
 import type { AttachmentDto, MessageDto } from './redis';
-import { attachment, conversation, message, participant, reaction, user } from './schema';
+import { attachment, conversation, message, participant, reaction, reminder, user } from './schema';
 
 export type Conv = {
   id: string; kind: Kind; name: string | null; description: string | null; title: string;
@@ -146,3 +146,17 @@ export async function readStates(tx: Tx, conversationId: string, me: { id: strin
     .then((rows) => rows.map((r) => ({ ...r, at: r.at?.toISOString() ?? null })));
 }
 export type ReadState = Awaited<ReturnType<typeof readStates>>[number];
+
+// My reminders, oldest first, only for messages I still see (member, not deleted, after my history floor).
+export async function listReminders(tx: Tx, me: string) {
+  const rows = await tx.select({ messageId: reminder.messageId, at: reminder.at, conversationId: message.conversationId, text: message.body,
+    threadRootId: message.threadRootId, alsoInChannel: message.alsoInChannel, authorId: message.authorId, author: user.name })
+    .from(reminder).innerJoin(message, eq(message.id, reminder.messageId)).innerJoin(user, eq(user.id, message.authorId))
+    .innerJoin(participant, and(eq(participant.conversationId, message.conversationId), eq(participant.userId, me), gt(message.id, participant.historyFrom)))
+    .where(and(eq(reminder.userId, me), isNull(message.deletedAt))).orderBy(asc(reminder.at));
+  return rows.map((r) => ({
+    messageId: r.messageId, at: r.at.toISOString(), conversationId: r.conversationId, text: r.text.text.slice(0, 300), authorId: r.authorId, author: r.author,
+    href: `/c/${r.conversationId}?${r.threadRootId && !r.alsoInChannel ? `thread=${r.threadRootId}&` : ''}m=${r.messageId}`,
+  }));
+}
+export type ReminderDto = Awaited<ReturnType<typeof listReminders>>[number];

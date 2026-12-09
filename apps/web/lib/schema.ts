@@ -41,6 +41,8 @@ export const user = pgTable('user', {
   inviteLinkId: uuid().references((): AnyPgColumn => inviteLink.id, { onDelete: 'set null' }),
   company: text(),
   avatarKey: text(), // profile picture in the upload dir (<workspace>/<uuid>), 256 px square; new key per upload
+  statusText: text(), // "Im Urlaub", shown to members (not guests) until statusUntil (null: until cleared)
+  statusUntil: ts(),
   createdAt: ts().notNull().defaultNow(),
 }, (t) => [unique().on(t.workspaceId, t.email), tenant()]);
 
@@ -183,3 +185,14 @@ export const ringtone = pgTable('ringtone', {
   size: integer().notNull(),
   createdAt: ts().notNull().defaultNow(),
 }, (t) => [index().on(t.userId), tenant()]);
+
+// "Remind me later" on a message: private to the user, one per message. Due when at <= now; done = row deleted.
+// ponytail: fires in the user's open clients (timer per reminder), no server job; push comes with the mobile apps.
+export const reminder = pgTable('reminder', {
+  id: uuid().primaryKey().defaultRandom(),
+  workspaceId: workspaceId(),
+  userId: uuid().notNull().references(() => user.id, { onDelete: 'cascade' }),
+  messageId: bigint({ mode: 'number' }).notNull().references(() => message.id, { onDelete: 'cascade' }),
+  at: ts().notNull(),
+  createdAt: ts().notNull().defaultNow(),
+}, (t) => [unique().on(t.userId, t.messageId), tenant()]);

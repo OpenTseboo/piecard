@@ -50,6 +50,13 @@
       "when": 1796822836923,
       "tag": "0006_avatar",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796825507224,
+      "tag": "0007_status_reminders",
+      "breakpoints": true
     }
   ]
 }

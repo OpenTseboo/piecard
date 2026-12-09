@@ -1,6 +1,8 @@
 'use client';
 import { useRef, useState } from 'react';
 import { deleteMessage, editMessage, toggleReaction, toggleTask } from '@/app/(app)/actions';
+import { clearReminder, setReminder } from '@/app/(app)/later';
+import { remindAt } from '@/lib/status';
 import { inlineImageIds, plain } from '@/lib/markdown';
 import type { MessageDto } from '@/lib/redis';
 import { AttachmentList, QuoteAttachment } from './Attachments';
@@ -9,10 +11,17 @@ import { EmojiPicker } from './EmojiPicker';
 import { useLocale, useT } from './I18n';
 import { PersonButton } from './Person';
 import { RichText } from './RichText';
+import { useSounds } from './Sounds';
 import { toast } from './Toast';
 import { Avatar, Icon } from './ui';
 
 export type Item = MessageDto & { pending?: boolean };
+
+// "Mi., 09:00": when a reminder falls due.
+export function useWhen() {
+  const locale = useLocale();
+  return (iso: string) => new Date(iso).toLocaleString(locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+}
 
 export function useTime() {
   const locale = useLocale();
@@ -29,6 +38,8 @@ export function Message({ m, me, quick, onReply, onThread, onJump, footer }: {
 }) {
   const t = useT();
   const time = useTime();
+  const when = useWhen();
+  const rem = useSounds().reminders.find((r) => r.messageId === m.id);
   const [picker, setPicker] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -75,6 +86,14 @@ export function Message({ m, me, quick, onReply, onThread, onJump, footer }: {
                 navigator.clipboard?.writeText(`${location.origin}/c/${m.conversationId}?${m.threadRootId && !m.alsoInChannel ? `thread=${m.threadRootId}&` : ''}m=${m.id}`)
                   .then(() => toast(t('msg.linkCopied')), () => toast(t('common.saveFailed'), true));
               }}>{t('msg.copyLink')}</button>
+              <div className="section-label" style={{ padding: '6px 10px 2px' }}>{rem ? t('later.set', { time: when(rem.at) }) : t('later.menu')}</div>
+              {(['m20', 'h1', 'h3', 'tomorrow'] as const).map((k) => <button key={k} type="button" onClick={(e) => {
+                e.currentTarget.closest('details')!.open = false;
+                const at = remindAt(k);
+                setReminder(m.id, at).then(() => toast(t('later.set', { time: when(at) })), () => toast(t('common.saveFailed'), true));
+              }}>{t(`later.${k}`)}</button>)}
+              {rem && <button type="button" onClick={(e) => { e.currentTarget.closest('details')!.open = false; clearReminder(m.id).catch(() => toast(t('common.saveFailed'), true)); }}>{t('later.remove')}</button>}
+              {mine && <hr className="menu-sep" />}
               {mine && <button type="button" onClick={(e) => { e.currentTarget.closest('details')!.open = false; setEditing(true); }}>{t('msg.edit')}</button>}
               {mine && (confirm
                 ? <button type="button" style={{ color: 'var(--danger)' }} onClick={() => deleteMessage(m.id).catch(() => {})}>{t('msg.deleteConfirm')}</button>
@@ -91,6 +110,7 @@ export function Message({ m, me, quick, onReply, onThread, onJump, footer }: {
           {m.authorGuest != null && <span className="guest-badge">{m.authorGuest ? t('guest.badge', { company: m.authorGuest }) : t('draw.guest')}</span>}
           <span className="msg-time">{m.pending ? t('conv.sending') : time(m.createdAt)}</span>
           {m.editedAt && !m.deleted && <span className="msg-time">· {t('msg.edited')}</span>}
+          {rem && <span className="msg-time msg-reminder"><Icon name="bell" size={12} />{when(rem.at)}</span>}
         </div>
         {m.replyTo && (
           <button type="button" className="quote" aria-label={t('msg.quoteFrom', { name: m.replyTo.authorName })} onClick={() => onJump(m.replyTo!.id)}>

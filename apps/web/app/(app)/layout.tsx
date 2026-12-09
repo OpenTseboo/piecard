@@ -4,14 +4,15 @@ import { redirect } from 'next/navigation';
 import { RealtimeConnection } from '@/components/Realtime';
 import { IncomingCall } from '@/components/call/IncomingCall';
 import { Sidebar } from '@/components/Sidebar';
-import { DndMenu, OfflineMenu, SoundsProvider, StatusDot } from '@/components/Sounds';
+import { DndMenu, OfflineMenu, SoundsProvider, StatusDot, StatusMenu } from '@/components/Sounds';
 import { Avatar, Icon, initials, Logo } from '@/components/ui';
 import { requireUser } from '@/lib/auth';
-import { getMyConversations } from '@/lib/chat';
+import { getMyConversations, listReminders } from '@/lib/chat';
 import { withTenant } from '@/lib/db';
 import { getT } from '@/lib/i18n-server';
 import { ringtone } from '@/lib/schema';
 import { withDefaults } from '@/lib/sounds';
+import { liveStatus } from '@/lib/status';
 import { logout } from '../auth/actions';
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -19,10 +20,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const [items, t] = [await getMyConversations(), await getT()];
   // A call-only guest has no app outside the call; room guests see just their room.
   if (me.role === 'guest' && !items.some((c) => c.myRole === 'guest')) redirect('/j/done');
-  const tones = await withTenant(ws.id, (tx) => tx.select({ id: ringtone.id, name: ringtone.name }).from(ringtone).where(eq(ringtone.userId, me.id)).orderBy(asc(ringtone.createdAt)));
+  const [tones, reminders] = await withTenant(ws.id, async (tx) => [
+    await tx.select({ id: ringtone.id, name: ringtone.name }).from(ringtone).where(eq(ringtone.userId, me.id)).orderBy(asc(ringtone.createdAt)),
+    await listReminders(tx, me.id),
+  ] as const);
+  const statusText = liveStatus(me.statusText, me.statusUntil);
+  const status = { text: statusText, until: statusText ? me.statusUntil?.toISOString() ?? null : null };
   const convs = Object.fromEntries(items.map((c) => [c.id, { title: c.title, dm: c.kind === 'dm' }]));
   return (
-    <SoundsProvider sounds={withDefaults(me.sounds)} tones={tones} me={{ id: me.id, name: me.name }} convs={convs}>
+    <SoundsProvider sounds={withDefaults(me.sounds)} tones={tones} status={status} reminders={reminders} me={{ id: me.id, name: me.name }} convs={convs}>
     <div className="app">
       <RealtimeConnection url={process.env.REALTIME_URL ?? '/rt'} />
       {/* ponytail: one workspace per tenant domain in the web app; the multi-tenant rail comes with the desktop app (M5). */}
@@ -38,7 +44,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </summary>
           <div className="menu-list up">
             <div style={{ padding: '6px 10px' }}><b>{me.name}</b><div className="faint" style={{ fontSize: 12 }}>{me.email}</div></div>
-            {me.role !== 'guest' && <><DndMenu /><OfflineMenu /></>}
+            {me.role !== 'guest' && <><StatusMenu /><DndMenu /><OfflineMenu /></>}
             <form action={logout}><button style={{ width: '100%' }}>{t('rail.logout')}</button></form>
           </div>
         </details>

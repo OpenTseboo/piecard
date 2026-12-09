@@ -7,6 +7,7 @@ import { useLocale, useT } from './I18n';
 import { PresenceDot, useRealtime } from './Realtime';
 import { plain } from '@/lib/markdown';
 import { Search } from './Search';
+import { useSounds } from './Sounds';
 import { Avatar, Icon } from './ui';
 
 export function Sidebar({ workspaceName, me, items: initial, canCreate }: { workspaceName: string; me: string; items: Conv[]; canCreate: boolean }) {
@@ -18,6 +19,8 @@ export function Sidebar({ workspaceName, me, items: initial, canCreate }: { work
   const [items, setItems] = useState(initial);
   useEffect(() => setItems(initial), [initial]);
   const opened = useRef(false);
+  const { reminders, now } = useSounds();
+  const due = reminders.filter((r) => Date.parse(r.at) <= Math.max(now, Date.now())).length;
 
   useRealtime((e) => {
     if (e.type === 'conversation') return router.refresh();
@@ -74,6 +77,13 @@ export function Sidebar({ workspaceName, me, items: initial, canCreate }: { work
       </div>
       <Search items={items} />
       <nav className="sidebar-list">
+        {reminders.length > 0 && (
+          <Link href="/later" className={`nav-item${due ? ' unread' : ''}`} aria-current={path === '/later' ? 'page' : undefined}>
+            <span className="nav-icon"><Icon name="bell" /></span>
+            <span className="grow nav-title">{t('later.title')}</span>
+            {due > 0 && <span className="badge" aria-label={t('later.dueCount', { n: due })}>{due}</span>}
+          </Link>
+        )}
         {section(t('sidebar.dms'), items.filter((c) => c.kind === 'dm' || c.kind === 'group_dm'))}
         {section(t('sidebar.groups'), items.filter((c) => c.kind === 'group'))}
         {section(t('sidebar.guests'), items.filter((c) => c.kind === 'guest_room'))}

@@ -11,6 +11,7 @@ import { attachment, conversation, inviteLink, message, participant, reaction, u
 import { disableGuests } from '@/lib/guests';
 import { appearOffline, inDnd, withDefaults } from '@/lib/sounds';
 import { toggleTask as flipTask } from '@/lib/markdown';
+import { liveStatus } from '@/lib/status';
 
 export async function realtimeToken() {
   const s = await requireUser();
@@ -224,12 +225,14 @@ export async function personCard(id: string) {
   const { user: me, workspace: ws } = await requireUser();
   const convs = (await getMyConversations()).filter((c) => c.members.some((m) => m.id === id));
   if (me.role === 'guest' && !convs.length) throw new Error('forbidden');
-  const [u] = await withTenant(ws.id, (tx) => tx.select({ name: user.name, role: user.role, company: user.company, status: user.status, lastActiveAt: user.lastActiveAt })
+  const [u] = await withTenant(ws.id, (tx) => tx.select({ name: user.name, role: user.role, company: user.company, status: user.status, lastActiveAt: user.lastActiveAt,
+    statusText: user.statusText, statusUntil: user.statusUntil })
     .from(user).where(eq(user.id, id)));
   if (!u) throw new Error('not found');
   return {
     id, self: id === me.id, name: u.name, role: u.role, company: u.company, disabled: u.status === 'disabled',
     lastActiveAt: u.lastActiveAt?.toISOString() ?? null,
+    statusText: me.role === 'guest' ? null : liveStatus(u.statusText, u.statusUntil), // guests see no presence, so no status either
     dm: convs.find((c) => c.kind === 'dm')?.id ?? null,
     shared: convs.filter((c) => c.kind !== 'dm').map((c) => ({ id: c.id, title: c.title, kind: c.kind })),
     canMessage: canCreateConversation(me.role) && id !== me.id && u.status === 'active' && u.role !== 'guest',

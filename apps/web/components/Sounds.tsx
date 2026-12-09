@@ -1,16 +1,22 @@
 'use client';
 import { usePathname, useRouter } from 'next/navigation';
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { setStatus } from '@/app/(app)/later';
 import { setDnd, setOffline } from '@/app/(app)/sounds';
+import type { ReminderDto } from '@/lib/chat';
+import { STATUS_MAX, statusUntil } from '@/lib/status';
 import { appearOffline, inDnd, mentions, messageLevel, type Sounds } from '@/lib/sounds';
 import { plain } from '@/lib/markdown';
 import type { Key, T } from '@/lib/i18n';
-import { useT } from './I18n';
+import { useLocale, useT } from './I18n';
+import { toast } from './Toast';
 import { setMyDnd, setMyOffline, useRealtime } from './Realtime';
 import { audioReady, isBuiltin, playMessageSound } from './tones';
 
 type Tone = { id: string; name: string };
-type Ctx = { sounds: Sounds; tones: Tone[] };
+type Status = { text: string | null; until: string | null };
+// now: changes only when a reminder falls due (not on a clock), so consumers re-render rarely.
+type Ctx = { sounds: Sounds; tones: Tone[]; status: Status; reminders: ReminderDto[]; now: number };
 const SoundsCtx = createContext<Ctx | null>(null);
 export const useSounds = () => useContext(SoundsCtx)!;
 
@@ -25,15 +31,17 @@ export function notify(title: string, body: string, tag: string, onClick?: () =>
   return () => n.close();
 }
 
-// Holds my sound settings (synced across devices via the 'sounds' event) and plays message sounds / notifications.
-export function SoundsProvider({ sounds, tones, me, convs, children }: {
-  sounds: Sounds; tones: Tone[]; me: { id: string; name: string };
+// Holds my sound settings, status and reminders (synced across devices via the 'sounds' event), plays message sounds /
+// notifications and fires reminders while a client is open.
+export function SoundsProvider({ sounds, tones, status, reminders, me, convs, children }: {
+  sounds: Sounds; tones: Tone[]; status: Status; reminders: ReminderDto[]; me: { id: string; name: string };
   convs: Record<string, { title: string; dm: boolean }>; children: React.ReactNode;
 }) {
   const t = useT();
   const router = useRouter();
   const active = usePathname().match(/^\/c\/([^/]+)/)?.[1];
   const open = useRef(new Map<string, () => void>());
+  const [now, setNow] = useState(() => Date.now());
 
   useRealtime((e) => {
     if (e.type === 'sounds') return router.refresh();
@@ -58,7 +66,22 @@ export function SoundsProvider({ sounds, tones, me, convs, children }: {
     return () => clearInterval(i);
   }, [sounds]);
 
-  return <SoundsCtx.Provider value={{ sounds, tones }}>{children}</SoundsCtx.Provider>;
+  // ponytail: a timer per reminder in every open client (several tabs: one notification thanks to the tag, a sound each).
+  // Beyond ~24 days setTimeout overflows: those wait for a later page load.
+  useEffect(() => {
+    const timers = reminders.map((r) => [r, Date.parse(r.at) - Date.now()] as const).filter(([, ms]) => ms > 0 && ms < 2 ** 31 - 1)
+      .map(([r, ms]) => setTimeout(() => {
+        setNow(Date.now());
+        const title = t('later.notify', { name: r.author });
+        toast(title);
+        if (!inDnd(sounds, new Date())) playMessageSound(sounds.messageSound);
+        notify(title, plain(r.text).slice(0, 200), `later-${r.messageId}`, () => router.push(r.href));
+      }, ms));
+    return () => timers.forEach(clearTimeout);
+  }, [reminders, sounds, t, router]);
+
+  const value = useMemo(() => ({ sounds, tones, status, reminders, now }), [sounds, tones, status, reminders, now]);
+  return <SoundsCtx.Provider value={value}>{children}</SoundsCtx.Provider>;
 }
 
 const tomorrow8 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(8, 0, 0, 0); return d.toISOString(); };
@@ -110,5 +133,30 @@ export function DndMenu() {
         <button type="button" onClick={() => setDnd(tomorrow8())}>{t('dnd.tomorrow')}</button>
         <button type="button" onClick={() => setDnd('forever')}>{t('dnd.forever')}</button>
       </>}
+  </div>;
+}
+
+// Status text entry of the account menu: free text (with suggestions) and when it clears itself.
+export function StatusMenu() {
+  const t = useT();
+  const locale = useLocale();
+  const { status } = useSounds();
+  const [text, setText] = useState(status.text ?? '');
+  const [after, setAfter] = useState('never');
+  useEffect(() => setText(status.text ?? ''), [status.text]);
+  const save = (v: string, until: string | null) => setStatus(v, until).catch(() => toast(t('common.saveFailed'), true));
+  return <div role="group" aria-label={t('status.label')}>
+    <div className="section-label" style={{ padding: '6px 10px 2px' }}>{t('status.label')}
+      {status.text && status.until && <span className="faint"> · {t('status.until', { time: new Date(status.until).toLocaleString(locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) })}</span>}</div>
+    <form className="status-form" onSubmit={(e) => { e.preventDefault(); save(text, statusUntil(after)); }}>
+      <input aria-label={t('status.set')} placeholder={t('status.placeholder')} value={text} maxLength={STATUS_MAX} list="status-presets"
+        onChange={(e) => setText(e.target.value)} />
+      <datalist id="status-presets">{(['p1', 'p2', 'p3', 'p4', 'p5'] as const).map((k) => <option key={k} value={t(`status.${k}`)} />)}</datalist>
+      <select aria-label={t('status.clearAfter')} value={after} onChange={(e) => setAfter(e.target.value)}>
+        {(['never', 'h1', 'today', 'week'] as const).map((k) => <option key={k} value={k}>{t(`status.${k}`)}</option>)}
+      </select>
+      <button type="submit" className="btn small primary">{t('common.save')}</button>
+    </form>
+    {status.text && <button type="button" onClick={() => save('', null)}>{t('status.clear')}</button>}
   </div>;
 }

@@ -115,6 +115,7 @@ export function PersonPopover() {
           {card && <PersonStatus id={cur.id} lastActiveAt={card.lastActiveAt} />}
         </div>
       </div>
+      {card?.statusText && <div className="status-text person-status-text">{card.statusText}</div>}
       {!card ? <div className="person-loading" aria-busy="true" /> : <>
         {card.shared.length > 0 && (
           <div className="person-shared">
