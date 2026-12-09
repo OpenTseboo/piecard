@@ -659,3 +659,4 @@ table.rules td select { height: 34px; border-radius: 8px; border: 1px solid var(
 .delete-account > summary::-webkit-details-marker { display: none; }
 .delete-account[open] > summary { margin-bottom: 12px; }
 .notice code { word-break: break-all; }
+.ring-popup { position: fixed; inset: 0; box-sizing: border-box; padding: 20px; display: flex; flex-direction: column; justify-content: space-between; background: var(--content); border: 1px solid var(--border-strong); border-radius: 20px; color: var(--text); }

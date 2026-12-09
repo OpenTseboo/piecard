@@ -7,3 +7,8 @@ commands.allow = ["overlay", "overlay_strokes"]
 identifier = "allow-native-call"
 description = "Join a call with the app's own WebRTC (Linux, where the webview has none): microphone, speaker, end-to-end key."
 commands.allow = ["call_join", "call_state", "call_data", "call_send", "call_frame", "call_share", "call_mic", "call_attrs", "call_key", "call_leave"]
+
+[[permission]]
+identifier = "allow-ring"
+description = "Show the incoming-call popup in the screen corner while the app is in the background, and take its buttons."
+commands.allow = ["ring", "ring_answer"]

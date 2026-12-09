@@ -190,3 +190,11 @@ test('Linux desktop app: the app joins the call natively, the page draws people 
   expect(await lena.evaluate(() => (window as unknown as { __calls: [string][] }).__calls.some((c) => c[0] === 'call_leave'))).toBe(true);
   await arvid.getByRole('button', { name: 'Verlassen' }).click();
 });
+
+test('desktop ring popup: shows the caller, a button reports through the fragment (Linux popup process)', async ({ page }) => {
+  await page.goto('/ring?id=u1&name=Ada%20Lovelace&title=Team&video=1');
+  await expect(page.getByRole('alertdialog')).toContainText('Ada Lovelace');
+  await expect(page.getByRole('alertdialog')).toContainText('Team');
+  await page.getByRole('button', { name: /Annehmen|Accept/ }).click();
+  await expect(page).toHaveURL(/#video$/);
+});

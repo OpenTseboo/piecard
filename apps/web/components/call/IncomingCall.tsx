@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { pickTone, shouldRing } from '@/lib/sounds';
 import { declineCall } from '@/app/(app)/calls';
 import type { RtEvent } from '@/lib/redis';
+import { desktop, inDesktop } from '@/lib/desktop';
 import { useT } from '../I18n';
 import { useRealtime } from '../Realtime';
 import { notify, toneName, useSounds } from '../Sounds';
@@ -11,6 +12,8 @@ import { audioReady, playTone } from '../tones';
 import { Avatar, Icon } from '../ui';
 
 type Ring = Extract<RtEvent, { type: 'ring' }>;
+declare global { interface Window { __ring?: (a: 'video' | 'audio' | 'decline') => void } }
+
 const RING_MS = 45_000; // same as lib/calls.ts (server-only module)
 
 // When each person last rang this device (for "twice within 3 min rings through" during do not disturb).
@@ -48,6 +51,20 @@ export function IncomingCall() {
     const timer = setTimeout(() => setRing(null), Math.max(0, left));
     return () => clearTimeout(timer);
   }, [ring]);
+  const answer = (video: boolean) => { setRing(null); router.push(`/call/${ring!.call.id}?video=${video ? 1 : 0}`); };
+  const decline = (text?: string) => { setRing(null); declineCall(ring!.call.id, text).catch(() => {}); };
+  // Desktop app: while it is in the background, a small popup on top in the screen corner (apps/desktop, /ring).
+  const act = useRef({ answer, decline }); act.current = { answer, decline };
+  useEffect(() => {
+    if (!ring || !inDesktop()) return;
+    const q = new URLSearchParams({ id: ring.from.id, name: ring.from.name, title: ring.title !== ring.from.name ? ring.title : '', video: ring.video ? '1' : '' }).toString();
+    let shown = false;
+    const sync = () => { if (shown !== !document.hasFocus()) { shown = !shown; desktop('ring', { query: shown ? q : null }); } };
+    window.__ring = (a) => (a === 'decline' ? act.current.decline() : act.current.answer(a === 'video'));
+    sync();
+    addEventListener('focus', sync); addEventListener('blur', sync);
+    return () => { removeEventListener('focus', sync); removeEventListener('blur', sync); delete window.__ring; if (shown) desktop('ring', { query: null }); };
+  }, [ring]);
   const tone = ring && pickTone(sounds, ring.from.id, ring.call.conversationId);
   useEffect(() => {
     if (!ring || !tone || muted) return;
@@ -58,8 +75,6 @@ export function IncomingCall() {
 
   if (!ring) return null;
   const already = ring.call.participants.filter((p) => p.id !== ring.from.id).map((p) => p.name);
-  const answer = (video: boolean) => { setRing(null); router.push(`/call/${ring.call.id}?video=${video ? 1 : 0}`); };
-  const decline = (text?: string) => { setRing(null); declineCall(ring.call.id, text).catch(() => {}); };
 
   return (
     <div className="incoming" role="alertdialog" aria-label={t('incoming.label')} aria-describedby="incoming-desc"

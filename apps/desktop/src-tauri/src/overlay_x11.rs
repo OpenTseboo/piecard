@@ -103,9 +103,43 @@ fn probe(rects: Vec<[i32; 4]>, gen: u64) {
     with(&mut |p| { send(p, &at(hit)); send(p, "__probe(false)"); });
 }
 
-/// The overlay process: `piecard-desktop --overlay <url>` with GDK_BACKEND=x11.
+// ponytail: one ringing popup at a time, a new ring replaces it.
+static RING: Mutex<Option<Child>> = Mutex::new(None);
+
+/// The incoming-call popup while the app is in the background: query = None closes it.
+/// Same XWayland process as the overlay (Wayland lets no app place or raise a window), but it takes clicks.
+/// The page reports a button by its URL fragment, which the process prints; the main window acts on it.
+pub fn ring(app: &tauri::AppHandle, webview: &Webview, query: Option<String>, rect: Option<[i32; 4]>) -> tauri::Result<()> {
+    let mut guard = RING.lock().unwrap();
+    if let Some(mut c) = guard.take() {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    let (Some(q), Some(r)) = (query, rect) else { return Ok(()) };
+    let mut url = webview.url()?;
+    url.set_path("/ring");
+    url.set_query(Some(&q));
+    url.set_fragment(None);
+    let mut c = Command::new(std::env::current_exe()?).arg("--ring").arg(url.as_str())
+        .env("GDK_BACKEND", "x11").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
+    if let Some(i) = c.stdin.as_mut() {
+        let _ = writeln!(i, "{}", at(r));
+    }
+    let out = c.stdout.take();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        for line in out.map(std::io::BufReader::new).into_iter().flat_map(|o| o.lines().map_while(Result::ok)) {
+            crate::answer(&app, &line);
+        }
+    });
+    *guard = Some(c);
+    Ok(())
+}
+
+/// The overlay process: `piecard-desktop --overlay|--ring <url>` with GDK_BACKEND=x11.
 /// stdin lines: "at x y w h" places the window, anything else is JavaScript for the page.
-pub fn child(url: &str) {
+/// The overlay lets clicks through; the ring popup prints the fragments its page navigates to.
+pub fn child(url: &str, ring: bool) {
     use gtk::prelude::*;
     use std::{cell::RefCell, rc::Rc};
     use webkit2gtk::{LoadEvent, WebView, WebViewExt};
@@ -128,6 +162,11 @@ pub fn child(url: &str) {
                 #[allow(deprecated)]
                 v.run_javascript(js, None::<&gtk::gio::Cancellable>, |_| {});
             }
+        }
+    });
+    view.connect_uri_notify(|v| {
+        if let Some((_, f)) = v.uri().as_deref().and_then(|u| u.split_once('#')) {
+            println!("{f}");
         }
     });
     view.load_uri(url);
@@ -153,7 +192,7 @@ pub fn child(url: &str) {
                     win.move_(x, y);
                     win.resize(w, h);
                     win.show_all();
-                    if let Some(g) = win.window() {
+                    if let Some(g) = win.window().filter(|_| !ring) {
                         g.input_shape_combine_region(&gtk::cairo::Region::create(), 0, 0); // clicks go through
                     }
                 }

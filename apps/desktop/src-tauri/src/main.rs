@@ -115,6 +115,62 @@ fn overlay_window(app: AppHandle, webview: Webview, state: tauri::State<Strokes>
     Ok(())
 }
 
+/// Called by the web client while a call rings: query (call details for /ring) = None closes the popup.
+/// The popup sits on top in the bottom right corner of the monitor with the app window.
+#[tauri::command]
+fn ring(app: AppHandle, webview: Webview, query: Option<String>) -> tauri::Result<()> {
+    let (w, h, gap) = (380.0, 200.0, 24.0);
+    let win = webview.window();
+    let rect = win.current_monitor()?.or(win.primary_monitor()?).map(|m| {
+        let (p, z) = (m.position().to_logical::<f64>(m.scale_factor()), m.size().to_logical::<f64>(m.scale_factor()));
+        [(p.x + z.width - w - gap) as i32, (p.y + z.height - h - gap) as i32, w as i32, h as i32]
+    });
+    #[cfg(target_os = "linux")]
+    return overlay_x11::ring(&app, &webview, query, rect);
+    #[cfg(not(target_os = "linux"))]
+    {
+        if let Some(old) = app.get_webview_window("ring") {
+            old.close()?;
+        }
+        let (Some(q), Some(r)) = (query, rect) else { return Ok(()) };
+        let mut url = webview.url()?;
+        url.set_path("/ring");
+        url.set_query(Some(&q));
+        url.set_fragment(None);
+        tauri::WebviewWindowBuilder::new(&app, "ring", tauri::WebviewUrl::External(url))
+            .title("PieCard")
+            .inner_size(r[2] as f64, r[3] as f64)
+            .position(r[0] as f64, r[1] as f64)
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .focused(false)
+            .resizable(false)
+            .build()?;
+        Ok(())
+    }
+}
+
+/// A button in the ring popup (Windows/macOS; Linux reads it from the popup process).
+#[tauri::command]
+fn ring_answer(app: AppHandle, action: String) {
+    answer(&app, &action);
+}
+
+/// Brings the app forward and hands the popup's button to the page in the main window.
+fn answer(app: &AppHandle, action: &str) {
+    let Some(w) = app.get_webview_window("main") else { return };
+    if !matches!(action, "video" | "audio" | "decline") {
+        return;
+    }
+    if action != "decline" {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+    let _ = w.eval(format!("window.__ring?.('{action}')"));
+}
+
 /// Appends PieCard/<version> to the engine's user agent, so the device list shows the app, not "Safari" or "Edge".
 /// macOS: tauri.macos.conf.json (WKWebView has no getter for its default).
 fn user_agent(w: &WebviewWindow) -> tauri::Result<()> {
@@ -168,8 +224,8 @@ async fn try_update(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 fn main() {
     #[cfg(target_os = "linux")]
     if let [_, flag, url] = &std::env::args().collect::<Vec<_>>()[..] {
-        if flag == "--overlay" {
-            return overlay_x11::child(url);
+        if flag == "--overlay" || flag == "--ring" {
+            return overlay_x11::child(url, flag == "--ring");
         }
     }
     #[allow(deprecated)] // same provider the updater plugin installs
@@ -181,7 +237,7 @@ fn main() {
         .manage(Strokes::default())
         .manage(call::Calls::default())
         .invoke_handler(tauri::generate_handler![
-            overlay, overlay_strokes,
+            overlay, overlay_strokes, ring, ring_answer,
             call::call_join, call::call_state, call::call_data, call::call_send, call::call_frame, call::call_share, call::call_mic, call::call_attrs, call::call_key, call::call_leave
         ])
         .menu(|app| {
