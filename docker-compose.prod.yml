@@ -51,7 +51,14 @@ services:
       LIVEKIT_PUBLIC_URL: /lk
       LIVEKIT_API_KEY: piecard
       LIVEKIT_API_SECRET: ${SERVICE_PASSWORD_64_LIVEKIT}
-    volumes: ["uploads:/data/uploads"]
+      PHONE_ENABLED: ${PHONE_ENABLED:-}
+      SIP_SECRET: ${SERVICE_PASSWORD_64_SIP}
+      SIP_HOOK_SECRET: ${SERVICE_PASSWORD_SIPHOOK}
+      AMI_HOST: asterisk
+      AMI_USER: piecard
+      AMI_PASSWORD: ${SERVICE_PASSWORD_AMI}
+      SIP_CONF_DIR: /data/sip
+    volumes: ["uploads:/data/uploads", "sipconf:/data/sip"]
     expose: ["3000"]
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1"]
@@ -81,8 +88,38 @@ services:
         port: 7880
         rtc: { tcp_port: 7881, udp_port: 7882, use_external_ip: true }
         webhook: { api_key: piecard, urls: ["http://web:3000/api/livekit"] }
+        redis: { address: redis:6379 }
     expose: ["7880"]
     ports: ["7881:7881", "7882:7882/udp"]
+
+  # Phone (SIP): Asterisk registers at the provider, livekit-sip joins calls into LiveKit rooms. Only with `--profile phone`.
+  # Open in the firewall: UDP 10000-10100 (RTP). The SIP ports stay internal; Asterisk registers outbound.
+  asterisk:
+    build: { context: ./apps/asterisk }
+    profiles: [phone]
+    restart: unless-stopped
+    environment:
+      AMI_PASSWORD: ${SERVICE_PASSWORD_AMI}
+      LIVEKIT_SIP_PASSWORD: ${SERVICE_PASSWORD_LIVEKITSIP}
+      SIP_HOOK_SECRET: ${SERVICE_PASSWORD_SIPHOOK}
+      EXTERNAL_IP: ${EXTERNAL_IP:-}
+    volumes: ["sipconf:/etc/asterisk/pjsip.d"]
+    ports: ["10000-10100:10000-10100/udp"]
+    expose: ["5038", "5060"]
+
+  livekit-sip:
+    image: livekit/sip
+    profiles: [phone]
+    restart: unless-stopped
+    environment:
+      SIP_CONFIG_BODY: |
+        api_key: piecard
+        api_secret: ${SERVICE_PASSWORD_64_LIVEKIT}
+        ws_url: ws://livekit:7880
+        redis: { address: redis:6379 }
+        sip_port: 5060
+        rtp_port: 20000-20100
+    expose: ["5060"]
 
   realtime:
     <<: *image
@@ -104,3 +141,4 @@ volumes:
   pgdata:
   uploads:
   whisper-cache:
+  sipconf:
