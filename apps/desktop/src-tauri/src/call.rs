@@ -92,6 +92,15 @@ pub async fn call_share(app: tauri::AppHandle, on: bool) -> R<()> {
     { let _ = (app, on); unsupported() }
 }
 
+/// A phone keypad tone to the SIP participant (phone rooms only).
+#[tauri::command]
+pub async fn call_dtmf(app: tauri::AppHandle, code: u32, digit: String) -> R<()> {
+    #[cfg(target_os = "linux")]
+    return imp::dtmf(app, code, digit).await;
+    #[cfg(not(target_os = "linux"))]
+    { let _ = (app, code, digit); unsupported() }
+}
+
 /// My participant attributes (raised hand, drawing).
 #[tauri::command]
 pub async fn call_attrs(app: tauri::AppHandle, attrs: std::collections::HashMap<String, String>) -> R<()> {
@@ -153,7 +162,7 @@ mod imp {
 
     pub struct Live {
         room: Arc<Room>,
-        keys: KeyProvider,
+        keys: Option<KeyProvider>,
         mic: LocalAudioTrack,
         feeds: Feeds,
         share: Option<Share>,
@@ -164,18 +173,25 @@ mod imp {
     const KEEP: usize = 2000; // data packets the page can still catch up on
     fn err(e: impl std::fmt::Display) -> String { e.to_string() }
 
+    /// An empty key means a phone room (the SIP participant cannot decrypt): no E2EE at all.
+    fn room_options(key: &str) -> (RoomOptions, Option<KeyProvider>) {
+        let mut options = RoomOptions::default();
+        if key.is_empty() { return (options, None); }
+        // Same derivation as livekit-client's ExternalE2EEKeyProvider with a string key: PBKDF2, shared key,
+        // no ratcheting, wrong keys never mark the key invalid.
+        let opts = KeyProviderOptions { ratchet_window_size: 0, failure_tolerance: -1, ..Default::default() };
+        let keys = KeyProvider::with_shared_key(opts, key.as_bytes().to_vec());
+        options.encryption = Some(E2eeOptions { encryption_type: EncryptionType::Gcm, key_provider: keys.clone() });
+        (options, Some(keys))
+    }
+
     pub async fn join(app: AppHandle, url: String, token: String, key: String) -> R<()> {
         leave(app.clone()).await;
         let calls = app.state::<Calls>();
         calls.publish(json!({ "status": "connecting" }));
-        // Same derivation as livekit-client's ExternalE2EEKeyProvider with a string key: PBKDF2, shared key,
-        // no ratcheting, wrong keys never mark the key invalid.
-        let opts = KeyProviderOptions { ratchet_window_size: 0, failure_tolerance: -1, ..Default::default() };
-        let keys = KeyProvider::with_shared_key(opts, key.into_bytes());
+        let (mut options, keys) = room_options(&key);
         let audio = PlatformAudio::new().map_err(err)?;
         let mic = LocalAudioTrack::create_audio_track(MIC, audio.rtc_source());
-        let mut options = RoomOptions::default();
-        options.encryption = Some(E2eeOptions { encryption_type: EncryptionType::Gcm, key_provider: keys.clone() });
         options.publish_tracks = vec![(
             LocalTrack::Audio(mic.clone()),
             TrackPublishOptions { source: TrackSource::Microphone, ..Default::default() },
@@ -188,7 +204,7 @@ mod imp {
                 return Err(err(e));
             }
         };
-        room.e2ee_manager().set_enabled(true);
+        if keys.is_some() { room.e2ee_manager().set_enabled(true); }
         let room = Arc::new(room);
         let feeds = Feeds::default();
         {
@@ -381,13 +397,18 @@ mod imp {
         });
     }
 
+    pub async fn dtmf(app: AppHandle, code: u32, digit: String) -> R<()> {
+        let room = live(&app.state::<Calls>(), |l| l.room.clone())?;
+        room.local_participant().publish_dtmf(SipDTMF { code, digit, destination_identities: vec![] }).await.map_err(err)
+    }
+
     pub async fn attrs(app: AppHandle, attrs: HashMap<String, String>) -> R<()> {
         let room = live(&app.state::<Calls>(), |l| l.room.clone())?;
         room.local_participant().set_attributes(attrs).await.map_err(err)
     }
 
     pub fn key(calls: &Calls, key: String) -> R<()> {
-        live(calls, |l| { l.keys.set_shared_key(key.into_bytes(), 0); })
+        live(calls, |l| { if let Some(k) = &l.keys { k.set_shared_key(key.into_bytes(), 0); } })
     }
 
     pub async fn leave(app: AppHandle) {
@@ -395,6 +416,17 @@ mod imp {
         if let Some(l) = live {
             if let Some(s) = &l.share { s.stop.store(true, Ordering::Relaxed); }
             let _ = l.room.close().await;
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::room_options;
+
+        #[test]
+        fn empty_key_means_no_e2ee() {
+            assert!(room_options("").0.encryption.is_none());
+            assert!(room_options("k").0.encryption.is_some());
         }
     }
 }
