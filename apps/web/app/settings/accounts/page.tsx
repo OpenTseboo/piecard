@@ -1,8 +1,9 @@
 import { ago } from '@/lib/ago';
-import { asc, eq, ne } from 'drizzle-orm';
+import { and, asc, eq, ne, notLike } from 'drizzle-orm';
 import Link from 'next/link';
 import { Avatar, Icon } from '@/components/ui';
 import { requireAdmin } from '@/lib/auth';
+import { DELETED_EMAIL } from '@/lib/cleanup';
 import { withTenant } from '@/lib/db';
 import type { Key } from '@/lib/i18n';
 import { getLocale, getT } from '@/lib/i18n-server';
@@ -16,7 +17,7 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const [t, locale] = [await getT(), await getLocale()];
   const [all, groups] = await withTenant(ws.id, async (tx) => [
-    await tx.select().from(user).where(ne(user.role, 'guest')).orderBy(asc(user.name)),
+    await tx.select().from(user).where(and(ne(user.role, 'guest'), notLike(user.email, DELETED_EMAIL))).orderBy(asc(user.name)),
     await tx.select({ id: conversation.id, name: conversation.name }).from(conversation).where(eq(conversation.kind, 'group')).orderBy(asc(conversation.name)),
   ] as const);
   const q = (sp.q ?? '').toLowerCase();

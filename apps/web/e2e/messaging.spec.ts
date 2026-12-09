@@ -303,3 +303,48 @@ test('status text and remind me later', async ({ browser }) => {
   await lena.reload();
   await expect(lena.locator('.main-head')).not.toContainText('Im Urlaub');
 });
+
+test('delete own account: password, anonymized, messages stay, last admin cannot', async ({ browser }) => {
+  const [ws] = await sql`select id from workspace where tenant_domain = ${DOMAIN}`;
+  await sql`insert into "user" (workspace_id, email, name) values (${ws.id}, 'mia@m2.example', 'Mia Kern') on conflict do nothing`;
+  const arvid = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  const mia = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  await login(arvid, 'arvid@m2.example');
+  await login(mia, 'mia@m2.example');
+
+  // Mia writes Arvid, then deletes her account (wrong password first)
+  await mia.goto('/new');
+  await mia.getByLabel(/Arvid H\./).check();
+  await mia.getByRole('button', { name: 'Starten' }).click();
+  const box = mia.getByLabel('Nachricht an Arvid H.');
+  await box.fill('Tschüss zusammen');
+  await box.press('Enter');
+  await expect(mia.locator('.msg', { hasText: 'Tschüss zusammen' })).toBeVisible();
+  await mia.goto('/settings/profile');
+  await mia.getByText('Konto löschen').click();
+  await mia.getByLabel('Passwort zur Bestätigung').fill('falsch-falsch-1');
+  await mia.getByRole('button', { name: 'Konto endgültig löschen' }).click();
+  await expect(mia.locator('.notice.error')).toContainText('Das aktuelle Passwort stimmt nicht.');
+  await mia.getByText('Konto löschen').click();
+  await mia.getByLabel('Passwort zur Bestätigung').fill('sehr-geheim-123');
+  await mia.getByRole('button', { name: 'Konto endgültig löschen' }).click();
+  await expect(mia).toHaveURL(/\/login\?deleted=1/);
+  await expect(mia.locator('.notice')).toContainText('Dein Konto ist gelöscht.');
+
+  // Row anonymized, address free again; Arvid still has the DM and the message
+  const [u] = await sql`select name, email, status, password_hash from "user" where email like 'deleted-%@deleted.invalid'`;
+  expect(u).toMatchObject({ name: 'Gelöschtes Konto', status: 'disabled', password_hash: null });
+  expect((await sql`select 1 from auth_token t join "user" u on u.id = t.user_id where u.email = ${u.email}`).length).toBe(0);
+  await arvid.goto('/');
+  await arvid.getByRole('link', { name: /Gelöschtes Konto/ }).click();
+  await expect(arvid.locator('.msg', { hasText: 'Tschüss zusammen' })).toContainText('Gelöschtes Konto');
+  await arvid.goto('/settings/accounts');
+  await expect(arvid.getByText('Gelöschtes Konto')).toHaveCount(0);
+
+  // The only admin cannot delete themselves
+  await arvid.goto('/settings/profile');
+  await arvid.getByText('Konto löschen').click();
+  await arvid.getByLabel('Passwort zur Bestätigung').fill('sehr-geheim-123');
+  await arvid.getByRole('button', { name: 'Konto endgültig löschen' }).click();
+  await expect(arvid.locator('.notice.error')).toContainText('mindestens einen aktiven Admin');
+});

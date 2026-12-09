@@ -1,7 +1,8 @@
 'use server';
-import { and, count, eq, inArray, ne } from 'drizzle-orm';
+import { and, count, eq, inArray, ne, notLike } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import { DAY, issueToken, requireAdmin } from '@/lib/auth';
+import { DELETED_EMAIL } from '@/lib/cleanup';
 import { withTenant, type Tx } from '@/lib/db';
 import type { T } from '@/lib/i18n';
 import { getT } from '@/lib/i18n-server';
@@ -70,7 +71,7 @@ export async function accountAction(form: FormData) {
   const action = String(form.get('action')) as AccountAction;
   const targetId = String(form.get('userId'));
   const result = await withTenant(ws.id, async (tx) => {
-    const [target] = await tx.select().from(user).where(eq(user.id, targetId));
+    const [target] = await tx.select().from(user).where(and(eq(user.id, targetId), notLike(user.email, DELETED_EMAIL)));
     if (!target || target.role === 'guest') return 'forbidden';
     const [{ n }] = await tx.select({ n: count() }).from(user).where(and(eq(user.role, 'admin'), eq(user.status, 'active')));
     const err = canChangeAccount(me, target, action, n);
@@ -102,7 +103,7 @@ export async function editAccount(form: FormData) {
   const email = String(form.get('email') ?? '').trim().toLowerCase();
   if (!name || !EMAIL.test(email)) redirect(`/settings/accounts?edit=${id}&msg=error.invalid`);
   const result = await withTenant(ws.id, async (tx) => {
-    const [target] = await tx.select({ id: user.id }).from(user).where(and(eq(user.id, id), ne(user.role, 'guest')));
+    const [target] = await tx.select({ id: user.id }).from(user).where(and(eq(user.id, id), ne(user.role, 'guest'), notLike(user.email, DELETED_EMAIL)));
     if (!target) return 'error.forbidden';
     const [taken] = await tx.select({ id: user.id }).from(user).where(and(eq(user.email, email), ne(user.id, id)));
     if (taken) return 'exists';

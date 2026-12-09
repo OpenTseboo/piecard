@@ -8,6 +8,8 @@ import { attachment, authToken, participant, user, workspace } from './schema';
 
 const HOUR = 3600_000;
 export const FORMER_GUEST = 'Ehemaliger Gast'; // ponytail: stored as the name, so every view shows it without lookups; not translated
+export const DELETED_ACCOUNT = 'Gelöschtes Konto'; // same for members who deleted their own account
+export const DELETED_EMAIL = '%@deleted.invalid'; // LIKE pattern; the address becomes deleted-<id>@deleted.invalid, the real one is free again
 
 export async function cleanup(now = Date.now()) {
   for (const ws of await db.select({ id: workspace.id, transcripts: workspace.transcripts }).from(workspace)) {
