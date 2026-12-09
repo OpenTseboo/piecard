@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Conv, Preview } from '@/lib/chat';
 import { useLocale, useT } from './I18n';
 import { PresenceDot, useRealtime } from './Realtime';
+import { plain } from '@/lib/markdown';
 import { Search } from './Search';
 import { Avatar, Icon } from './ui';
 
@@ -94,7 +95,7 @@ function when(iso: string, locale: string, t: T) {
 // "Du: …" for my messages, "Lena: …" in groups, plain text in DMs. Markdown marks are dropped.
 function preview(p: Preview, dm: boolean, me: string, t: T) {
   const body = p.deleted ? t('msg.deleted') : p.call ? t('call.missed')
-    : p.text.replace(/```[\s\S]*?```/g, ' ').replace(/[*_~`]/g, '').replace(/\s+/g, ' ').trim() || (p.files ? t('sidebar.file') : '');
+    : plain(p.text) || (p.files ? t('sidebar.file') : '');
   const who = p.authorId === me ? t('common.youCap') : dm ? '' : p.author.split(' ')[0];
   return who ? `${who}: ${body}` : body;
 }

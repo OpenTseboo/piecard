@@ -36,7 +36,8 @@ test('quote, reactions, edit, delete and threads sync live', async ({ browser })
   // Mention picker and Markdown
   await box.pressSequentially('**Wichtig** für @Le');
   await arvid.getByRole('option', { name: 'Lena Hoffmann' }).click();
-  await expect(box).toHaveValue('**Wichtig** für @Lena Hoffmann ');
+  await expect(box).toHaveText('Wichtig für @Lena Hoffmann'); // ** became bold while typing
+  await expect(box.locator('strong')).toHaveText('Wichtig');
   await box.press('Enter');
 
   await lena.getByRole('link', { name: /Arvid H\./ }).click();
@@ -143,4 +144,55 @@ test('appear offline: no presence, typing or read receipts until back online', a
 
   await lena.getByRole('button', { name: 'Wieder online anzeigen' }).click(); // menu is still open
   await expect(arvid.locator('.person-status').first()).toHaveText('Online');
+});
+
+test('editor: formatting is stored as Markdown, checklists are shared', async ({ browser }) => {
+  const arvid = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  const lena = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  await login(arvid, 'arvid@m2.example');
+  await login(lena, 'lena@m2.example');
+  for (const [page, other] of [[arvid, /Lena Hoffmann/], [lena, /Arvid H\./]] as const) {
+    await page.goto('/new');
+    await page.getByLabel(other).check();
+    await page.getByRole('button', { name: 'Starten' }).click();
+  }
+  const k = arvid.keyboard;
+  await arvid.getByLabel('Nachricht an Lena Hoffmann').click();
+  await k.type('## Einkauf');
+  await k.press('Shift+Enter');
+  await k.type('[ ] Brot');
+  await k.press('Shift+Enter');
+  await k.type('Milch');
+  await k.press('Shift+Enter');
+  await k.press('Shift+Enter'); // empty item leaves the list
+  await k.press('Control+b'); await k.type('fett'); await k.press('Control+b');
+  await k.type(' und ');
+  await arvid.getByRole('button', { name: 'Kursiv' }).click();
+  await k.type('schräg');
+  await k.press('Enter');
+
+  const stored = async () => (await sql`select body->>'text' t from message where body->>'text' like '## Einkauf%' order by id desc limit 1`)[0]?.t;
+  await expect.poll(stored).toBe('## Einkauf\n\n- [ ] Brot\n- [ ] Milch\n\n**fett** und *schräg*');
+  const log = lena.getByRole('log');
+  await expect(log.getByRole('heading', { name: 'Einkauf' })).toBeVisible();
+  await expect(log.locator('strong', { hasText: 'fett' })).toBeVisible();
+  await log.getByRole('checkbox', { name: 'Brot' }).click(); // flips once the server has it
+  await expect(arvid.getByRole('log').getByRole('checkbox', { name: 'Brot' })).toBeChecked();
+  await expect.poll(stored).toBe('## Einkauf\n\n- [x] Brot\n- [ ] Milch\n\n**fett** und *schräg*');
+  await expect(arvid.getByRole('log').getByRole('checkbox', { name: 'Milch' })).not.toBeChecked();
+
+  // A pasted image is uploaded and shown inline, not again in the attachment list
+  await arvid.getByLabel('Nachricht an Lena Hoffmann').click();
+  await arvid.evaluate(async () => {
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([png], 'Skizze.png', { type: 'image/png' }));
+    document.querySelector('.composer .ProseMirror')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await expect(arvid.locator('.composer .ProseMirror img[alt="Skizze"]')).toBeVisible();
+  await k.press('Enter');
+  const img = log.getByRole('img', { name: 'Skizze' });
+  await expect(img).toBeVisible();
+  await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1); // Lena may load it: bound to the message
+  await expect(log.locator('.msg', { has: img }).locator('.att-list')).toHaveCount(0);
 });

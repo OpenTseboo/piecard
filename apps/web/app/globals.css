@@ -588,3 +588,38 @@ table.rules td select { height: 34px; border-radius: 8px; border: 1px solid var(
   .nav-item, .icon-btn, .btn, .member-row, .person-room, .chip, .thread-link, .icon-btn[aria-label]::after { transition: none; }
   .menu[open] > .menu-list, .details[data-open] { animation: none; }
 }
+
+/* Markdown in messages and in the editor (same look while writing) */
+.md > :first-child, .editor-content > :first-child { margin-top: 0; }
+.md > :last-child, .editor-content > :last-child { margin-bottom: 0; }
+.md p, .editor-content p { margin: 0 0 6px; }
+.md-h, .editor-content h1, .editor-content h2, .editor-content h3 { margin: 8px 0 4px; font-size: 1.05em; font-weight: 700; color: var(--text); }
+.md h3.md-h, .editor-content h1 { font-size: 1.25em; }
+.md h4.md-h, .editor-content h2 { font-size: 1.12em; }
+.md ul, .md ol, .editor-content ul, .editor-content ol { margin: 2px 0 6px; padding-left: 22px; }
+.md li > p, .editor-content li > p { margin: 0; }
+.md ul.tasks, .editor-content ul[data-type="taskList"] { list-style: none; padding-left: 2px; }
+.md li.task, .editor-content li[data-checked] { display: flex; align-items: flex-start; gap: 8px; }
+.md li.task > input, .editor-content li[data-checked] > label { margin-top: 3px; flex: none; }
+.md li.task > div, .editor-content li[data-checked] > div { flex: 1; min-width: 0; }
+.md li.task:has(> input:checked) > div > p { color: var(--text-2); text-decoration: line-through; }
+.md blockquote, .editor-content blockquote { margin: 4px 0 6px; padding: 2px 0 2px 12px; border-left: 3px solid var(--border); color: var(--text-2); }
+.md-img { display: inline-block; margin: 4px 0; }
+.md-img img, .editor-content img { display: block; max-width: min(100%, 360px); max-height: 320px; border-radius: 8px; }
+.editor-content code { padding: 1px 5px; border-radius: 5px; background: var(--raised-2); font: 0.9em ui-monospace, SFMono-Regular, Menlo, monospace; }
+.editor-content pre { margin: 4px 0; padding: 10px 12px; border-radius: 8px; background: var(--raised-2); overflow-x: auto; }
+.editor-content pre code { padding: 0; background: none; }
+.editor-content a, .md a { color: var(--accent-text); }
+
+/* Editor */
+.editor-content { min-height: 44px; max-height: 40vh; overflow-y: auto; padding: 12px 14px 4px; outline: none; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.edit-box { position: relative; }
+.edit-box .editor-content { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--composer-border); background: var(--input); }
+.editor-content p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; height: 0; color: var(--text-3, var(--text-2)); pointer-events: none; }
+.editor-content img.ProseMirror-selectednode { outline: 2px solid var(--accent-border); }
+.editor-toolbar { display: flex; flex-wrap: wrap; gap: 2px; padding: 6px 8px 0; }
+.tb-btn { min-width: 28px; height: 26px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--text-2); font-size: 13px; }
+.tb-btn:hover { background: var(--raised-2); color: var(--text); }
+.tb-btn.on { background: var(--raised-2); color: var(--text); }
+.tb-sep { width: 1px; margin: 4px 4px; background: var(--border); }
+@media (max-width: 700px) { .editor-toolbar { flex-wrap: nowrap; overflow-x: auto; } }

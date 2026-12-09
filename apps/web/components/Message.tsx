@@ -1,8 +1,10 @@
 'use client';
 import { useRef, useState } from 'react';
-import { deleteMessage, editMessage, toggleReaction } from '@/app/(app)/actions';
+import { deleteMessage, editMessage, toggleReaction, toggleTask } from '@/app/(app)/actions';
+import { inlineImageIds, plain } from '@/lib/markdown';
 import type { MessageDto } from '@/lib/redis';
 import { AttachmentList, QuoteAttachment } from './Attachments';
+import { Editor } from './Editor';
 import { EmojiPicker } from './EmojiPicker';
 import { useLocale, useT } from './I18n';
 import { PersonButton } from './Person';
@@ -35,6 +37,7 @@ export function Message({ m, me, quick, onReply, onThread, onJump, footer }: {
   const mine = m.authorId === me;
   const live = !m.pending && !m.deleted;
   const react = (emoji: string) => toggleReaction(m.id, emoji).catch(() => {});
+  const inline = inlineImageIds(m.text), files = m.attachments.filter((a) => !inline.includes(a.id)); // inline images show in the text
 
   if (m.call) return (
     <div id={`m-${m.id}`} className="msg call-line">
@@ -94,14 +97,14 @@ export function Message({ m, me, quick, onReply, onThread, onJump, footer }: {
             {m.replyTo.attachment && <QuoteAttachment a={m.replyTo.attachment} />}
             <span className="quote-text">
               <span className="quote-name"><Icon name="reply" size={12} />{m.replyTo.authorName}</span>
-              <span className="ellipsis">{m.replyTo.deleted ? t('msg.deleted') : m.replyTo.text}</span>
+              <span className="ellipsis">{m.replyTo.deleted ? t('msg.deleted') : plain(m.replyTo.text)}</span>
             </span>
           </button>
         )}
         {m.deleted ? <div className="msg-text faint"><i>{t('msg.deleted')}</i></div>
           : editing ? <EditBox m={m} onDone={() => setEditing(false)} />
-          : m.text && <div className="msg-text"><RichText text={m.text} /></div>}
-        {m.attachments.length > 0 && <AttachmentList items={m.attachments} />}
+          : m.text && <div className="msg-text"><RichText text={m.text} onTask={live ? (i) => toggleTask(m.id, i).catch(() => toast(t('common.saveFailed'), true)) : undefined} /></div>}
+        {files.length > 0 && <AttachmentList items={files} />}
         {(m.reactions.length > 0 || footer) && (
           <div className="reactions">
             {m.reactions.map((r) => {
@@ -131,17 +134,12 @@ export function Message({ m, me, quick, onReply, onThread, onJump, footer }: {
 
 function EditBox({ m, onDone }: { m: Item; onDone: () => void }) {
   const t = useT();
-  const [text, setText] = useState(m.text);
-  const save = () => { if (text.trim()) editMessage(m.id, text).then(onDone, () => {}); };
+  const text = useRef(m.text);
+  const save = () => { if (text.current.trim()) editMessage(m.id, text.current).then(onDone, () => {}); };
   return (
     <div className="edit-box">
-      <textarea autoFocus aria-label={t('msg.editLabel')} value={text} rows={Math.min(8, text.split('\n').length + 1)}
-        onChange={(e) => setText(e.target.value)}
-        onFocus={(e) => e.currentTarget.setSelectionRange(text.length, text.length)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') { e.preventDefault(); onDone(); }
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); save(); }
-        }} />
+      <Editor initial={m.text} label={t('msg.editLabel')} conversationId={m.conversationId} toolbar={false} images={false}
+        onChange={(v) => { text.current = v; }} onEnter={save} onEscape={onDone} ref={(h) => { h?.focus(); }} />
       <div className="row" style={{ gap: 8 }}>
         <span className="faint grow" style={{ fontSize: 12 }}>{t('msg.editHint')}</span>
         <button type="button" className="btn small" onClick={onDone}>{t('common.cancel')}</button>

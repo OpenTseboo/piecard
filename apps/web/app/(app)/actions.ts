@@ -10,6 +10,7 @@ import { publish, rateLimited, realtimeToken as issueRt } from '@/lib/redis';
 import { attachment, conversation, inviteLink, message, participant, reaction, user } from '@/lib/schema';
 import { disableGuests } from '@/lib/guests';
 import { appearOffline, inDnd, withDefaults } from '@/lib/sounds';
+import { toggleTask as flipTask } from '@/lib/markdown';
 
 export async function realtimeToken() {
   const s = await requireUser();
@@ -36,7 +37,7 @@ const inConversation = async (tx: Tx, conversationId: string, id: number, floor:
 export async function sendMessage(conversationId: string, clientId: string, text: string, opts: SendOpts = {}) {
   const { user: me, workspace: ws } = await requireUser();
   text = text.trim();
-  const attachmentIds = (opts.attachmentIds ?? []).slice(0, 20);
+  const attachmentIds = (opts.attachmentIds ?? []).slice(0, 40); // files plus inline images
   if ((!text && !attachmentIds.length) || text.length > 20_000 || !clientId) throw new Error('invalid message');
   const res = await withTenant(ws.id, async (tx) => {
     const p = await isParticipant(tx, conversationId, me.id);
@@ -107,6 +108,20 @@ export async function deleteMessage(id: number) {
     await tx.update(message).set({ body: { text: '' }, deletedAt: new Date() }).where(eq(message.id, id));
     await tx.delete(reaction).where(eq(reaction.messageId, id));
     await removeFiles(tx, id);
+    return changed(tx, ws.id, id);
+  }));
+}
+
+// Checklists are shared: every member who sees the message can tick a box. Not marked as edited.
+export async function toggleTask(id: number, index: number) {
+  const { user: me, workspace: ws } = await requireUser();
+  if (!Number.isInteger(index) || index < 0) throw new Error('invalid task');
+  await push(await withTenant(ws.id, async (tx) => {
+    const [m] = await tx.select().from(message).where(and(eq(message.id, id), isNull(message.deletedAt))).for('update');
+    const p = m && await isParticipant(tx, m.conversationId, me.id);
+    if (!p || id <= p.historyFrom) throw new Error('forbidden');
+    const text = flipTask(m.body.text, index);
+    if (text != null) await tx.update(message).set({ body: { ...m.body, text } }).where(eq(message.id, id));
     return changed(tx, ws.id, id);
   }));
 }

@@ -84,7 +84,7 @@ test('admin creates an account, both chat in real time', async ({ browser }) => 
   // Drafts survive a reload
   await admin.getByLabel('Nachricht an Lena Hoffmann').fill('Entwurf bleibt');
   await admin.reload();
-  await expect(admin.getByLabel('Nachricht an Lena Hoffmann')).toHaveValue('Entwurf bleibt');
+  await expect(admin.getByLabel('Nachricht an Lena Hoffmann')).toHaveText('Entwurf bleibt');
 
   // Phone: Details open as an overlay from the header and close again
   await admin.setViewportSize({ width: 390, height: 800 });

@@ -13,6 +13,13 @@
     "piecard": "node --env-file-if-exists=../../.env scripts/piecard.ts"
   },
   "dependencies": {
+    "@tiptap/extension-image": "^3.35.2",
+    "@tiptap/extension-list": "^3.35.2",
+    "@tiptap/extensions": "^3.35.2",
+    "@tiptap/markdown": "^3.35.2",
+    "@tiptap/pm": "^3.35.2",
+    "@tiptap/react": "^3.35.2",
+    "@tiptap/starter-kit": "^3.35.2",
     "drizzle-orm": "^0.45.4",
     "livekit-client": "^2.26.2",
     "livekit-server-sdk": "^2.20.1",

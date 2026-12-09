@@ -3,6 +3,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { setDnd, setOffline } from '@/app/(app)/sounds';
 import { appearOffline, inDnd, mentions, messageLevel, type Sounds } from '@/lib/sounds';
+import { plain } from '@/lib/markdown';
 import type { Key, T } from '@/lib/i18n';
 import { useT } from './I18n';
 import { setMyDnd, setMyOffline, useRealtime } from './Realtime';
@@ -45,7 +46,7 @@ export function SoundsProvider({ sounds, tones, me, convs, children }: {
     playMessageSound(sounds.messageSound);
     if (document.hidden || !audioReady()) {
       const title = c && !c.dm ? t('notify.message', { name: m.authorName, title: c.title }) : m.authorName;
-      open.current.set(m.conversationId, notify(title, m.text.slice(0, 200), `msg-${m.conversationId}`, () => router.push(`/c/${m.conversationId}?m=${m.id}`)));
+      open.current.set(m.conversationId, notify(title, plain(m.text).slice(0, 200), `msg-${m.conversationId}`, () => router.push(`/c/${m.conversationId}?m=${m.id}`)));
     }
   });
 
