@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { createClient } from 'redis';
 import { verify } from './token.ts';
+import { handleOnline, lastActive, pickLast } from './online.ts';
 
 // Fan-out only: web writes to Postgres, publishes {workspaceId, userIds, event} to Redis,
 // this service pushes the event to every open socket of those users. No DB access here.
@@ -27,7 +28,11 @@ function broadcast(w: string, states: Record<string, State>) {
   for (const k of workspaceKeys(w)) for (const s of sockets.get(k)!) if (!guests.has(s)) s.send(data);
 }
 
-const http = createServer((_req, res) => res.end('ok'));
+const http = createServer((req, res) => {
+  if (!req.url?.startsWith('/online')) return void res.end('ok');
+  const { status, body } = handleOnline(req.url, req.headers.authorization, sockets, secret);
+  res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+});
 const wss = new WebSocketServer({ server: http });
 
 wss.on('connection', (ws, req) => {
@@ -40,6 +45,7 @@ wss.on('connection', (ws, req) => {
   if (!sockets.has(key)) sockets.set(key, new Set());
   sockets.get(key)!.add(ws);
   alive.add(ws);
+  lastActive.set(ws, Date.now());
   if (claims.g) guests.add(ws);
   else ws.send(JSON.stringify({ type: 'presence', states: Object.fromEntries(workspaceKeys(claims.w).map((k) => [k.slice(claims.w.length + 1), stateOf(k)])) }));
   const changed = (prev: State) => { const now = stateOf(key); if (now !== prev) broadcast(claims.w, { [claims.u]: now }); };
@@ -48,6 +54,7 @@ wss.on('connection', (ws, req) => {
   ws.on('message', (raw) => {
     let m: { type?: string; on?: boolean };
     try { m = JSON.parse(String(raw)); } catch { return; }
+    if (m.type === 'active') return void lastActive.set(ws, Date.now());
     const flag = m.type === 'dnd' ? dnd : m.type === 'offline' ? hidden : null;
     if (!flag) return;
     const prev = stateOf(key);
@@ -73,10 +80,11 @@ setInterval(() => {
 const sub = createClient({ url: process.env.REDIS_URL });
 await sub.connect();
 await sub.subscribe('piecard:events', (raw) => {
-  const { workspaceId, userIds, event } = JSON.parse(raw) as { workspaceId: string; userIds: string[]; event: { type: string } };
+  const { workspaceId, userIds, event } = JSON.parse(raw) as { workspaceId: string; userIds: string[]; event: { type: string; onlyLast?: true } };
   const data = JSON.stringify(event);
   for (const u of userIds) {
-    for (const ws of sockets.get(`${workspaceId}:${u}`) ?? []) {
+    const set = sockets.get(`${workspaceId}:${u}`) ?? [];
+    for (const ws of event.onlyLast ? [pickLast(set as Set<WebSocket>)].filter((s) => s) as WebSocket[] : set) {
       if (event.type === 'logout') ws.close(4401, 'logout');
       else ws.send(data);
     }

@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { headers } from 'next/headers';
 import { createClient } from 'redis';
 import type { CallDto } from './calls';
+import type { PhoneCallDto } from './phone-types';
 
 type Client = ReturnType<typeof createClient>;
 const g = globalThis as unknown as { pcRedis?: Promise<Client> };
@@ -20,6 +21,9 @@ export type RtEvent =
   | { type: 'knock'; callId: string; guest: Knock } // a guest waits; moderators in the call see it
   | { type: 'knockDone'; callId: string; guestId: string } // admitted, declined, cancelled or timed out
   | { type: 'callKey'; callId: string; key: string } // E2EE key rotated after a guest left
+  | { type: 'phoneRing'; call: PhoneCallDto; contact: { id: string; name: string; company: string | null; tone: string | null; ringThrough: boolean } | null; onlyLast?: true }
+  | { type: 'phoneRingStop'; id: string }
+  | { type: 'phoneCall'; call: PhoneCallDto }
   | { type: 'sounds' } // my sound settings or ringtones changed: other devices reload them
   | { type: 'typing'; conversationId: string; threadRootId: number | null; userId: string; name: string }
   | { type: 'presence'; states: Record<string, 'online' | 'dnd' | 'offline'> }; // sent by realtime itself: snapshot on connect, then changes
@@ -44,6 +48,13 @@ export type MessageDto = {
 
 export async function publish(workspaceId: string, userIds: string[], event: RtEvent) {
   if (userIds.length) await (await redis()).publish('piecard:events', JSON.stringify({ workspaceId, userIds, event }));
+}
+
+// Any open socket of the user (guests and "appear offline" included), asked from realtime's internal HTTP.
+export async function isOnline(workspaceId: string, userId: string): Promise<boolean> {
+  const base = process.env.REALTIME_INTERNAL_URL ?? 'http://realtime:3001';
+  const res = await fetch(`${base}/online?w=${encodeURIComponent(workspaceId)}&u=${encodeURIComponent(userId)}`, { headers: { authorization: `Bearer ${process.env.REALTIME_SECRET}` } });
+  return res.ok && (await res.json()).online === true;
 }
 
 // Same format as apps/realtime/token.ts (tested there). 60 s: only checked when the socket opens.

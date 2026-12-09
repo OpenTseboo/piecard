@@ -7,3 +7,4 @@ export const inDesktop = () => !!internals();
 // desktopOrThrow keeps the error (unknown command in an older app, a failed join); desktop swallows it.
 export const desktopOrThrow = (cmd: string, args?: Record<string, unknown>) => internals()?.invoke(cmd, args) ?? Promise.reject(new Error('no desktop app'));
 export const desktop = (cmd: string, args?: Record<string, unknown>) => internals()?.invoke(cmd, args).catch(() => null) ?? Promise.resolve(null);
+export const callDtmf = (code: number, digit: string) => desktop('call_dtmf', { code, digit });
