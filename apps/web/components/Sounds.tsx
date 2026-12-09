@@ -10,6 +10,7 @@ import { plain } from '@/lib/markdown';
 import type { Key, T } from '@/lib/i18n';
 import { useLocale, useT } from './I18n';
 import { toast } from './Toast';
+import { Icon } from './ui';
 import { setMyDnd, setMyOffline, useRealtime } from './Realtime';
 import { audioReady, isBuiltin, playMessageSound } from './tones';
 
@@ -100,63 +101,76 @@ export function StatusDot() {
 const untilLabel = (iso: string, t: T, on: Key, until: Key) =>
   iso.startsWith('9999') ? t(on) : t(until, { time: new Date(iso).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) });
 
-// "Appear offline" entries of the account menu: others see me offline, get no read receipts and no typing.
+// One account-menu row for a timed mode: label + duration pills, or its state + "end".
+function TimedRow({ label, state, end, set }: { label: string; state: string | null; end: string; set: (until: string | null) => void }) {
+  const t = useT();
+  return <div role="group" aria-label={label} className="acct-row">
+    <span className="acct-grow">{state ?? label}</span>
+    {state
+      ? <button type="button" className="acct-pill" aria-label={end} onClick={() => set(null)}>{t('common.end')}</button>
+      : <span className="acct-pills">
+        <button type="button" className="acct-pill" onClick={() => set(new Date(Date.now() + 3_600_000).toISOString())}>{t('dnd.h1')}</button>
+        <button type="button" className="acct-pill" onClick={() => set(tomorrow8())}>{t('dnd.tomorrow')}</button>
+        <button type="button" className="acct-pill" onClick={() => set('forever')}>{t('dnd.forever')}</button>
+      </span>}
+  </div>;
+}
+
+// "Appear offline": others see me offline, get no read receipts and no typing.
 export function OfflineMenu() {
   const t = useT();
   const { sounds } = useSounds();
   const on = appearOffline(sounds, new Date());
-  return <div role="group" aria-label={t('offline.label')}>
-    <div className="section-label" style={{ padding: '6px 10px 2px' }}>{on ? untilLabel(sounds.offlineUntil!, t, 'offline.on', 'offline.until') : t('offline.label')}</div>
-    {on
-      ? <button type="button" onClick={() => setOffline(null)}>{t('offline.off')}</button>
-      : <>
-        <button type="button" onClick={() => setOffline(new Date(Date.now() + 3_600_000).toISOString())}>{t('dnd.h1')}</button>
-        <button type="button" onClick={() => setOffline(tomorrow8())}>{t('dnd.tomorrow')}</button>
-        <button type="button" onClick={() => setOffline('forever')}>{t('dnd.forever')}</button>
-      </>}
-  </div>;
+  return <TimedRow label={t('offline.label')} end={t('offline.off')} set={setOffline}
+    state={on ? untilLabel(sounds.offlineUntil!, t, 'offline.on', 'offline.until') : null} />;
 }
 
-// "Do not disturb" entries of the account menu.
+// "Do not disturb"; a schedule only shows as the label, the pills still start a manual one.
 export function DndMenu() {
   const t = useT();
   const { sounds } = useSounds();
   const manual = sounds.dndUntil && new Date(sounds.dndUntil) > new Date();
-  const label = !manual ? (inDnd(sounds, new Date()) ? t('dnd.scheduled') : null)
-    : untilLabel(sounds.dndUntil!, t, 'dnd.on', 'dnd.until');
-  return <div role="group" aria-label={t('dnd.label')}>
-    <div className="section-label" style={{ padding: '6px 10px 2px' }}>{label ?? t('dnd.label')}</div>
-    {manual
-      ? <button type="button" onClick={() => setDnd(null)}>{t('dnd.off')}</button>
-      : <>
-        <button type="button" onClick={() => setDnd(new Date(Date.now() + 3_600_000).toISOString())}>{t('dnd.h1')}</button>
-        <button type="button" onClick={() => setDnd(tomorrow8())}>{t('dnd.tomorrow')}</button>
-        <button type="button" onClick={() => setDnd('forever')}>{t('dnd.forever')}</button>
-      </>}
-  </div>;
+  const label = inDnd(sounds, new Date()) && !manual ? t('dnd.scheduled') : t('dnd.label');
+  return <TimedRow label={label} end={t('dnd.off')} set={setDnd}
+    state={manual ? untilLabel(sounds.dndUntil!, t, 'dnd.on', 'dnd.until') : null} />;
 }
 
-// Status text entry of the account menu: free text (with suggestions) and when it clears itself.
+// Status text: one row with the current status; click opens a small editor (presets, when it clears).
 export function StatusMenu() {
   const t = useT();
   const locale = useLocale();
   const { status } = useSounds();
+  const [editing, setEditing] = useState(false);
   const [text, setText] = useState(status.text ?? '');
   const [after, setAfter] = useState('never');
   useEffect(() => setText(status.text ?? ''), [status.text]);
-  const save = (v: string, until: string | null) => setStatus(v, until).catch(() => toast(t('common.saveFailed'), true));
+  const save = (v: string, until: string | null) =>
+    setStatus(v, until).then(() => setEditing(false), () => toast(t('common.saveFailed'), true));
+  const until = status.text && status.until
+    ? t('status.until', { time: new Date(status.until).toLocaleString(locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) }) : null;
   return <div role="group" aria-label={t('status.label')}>
-    <div className="section-label" style={{ padding: '6px 10px 2px' }}>{t('status.label')}
-      {status.text && status.until && <span className="faint"> · {t('status.until', { time: new Date(status.until).toLocaleString(locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) })}</span>}</div>
-    <form className="status-form" onSubmit={(e) => { e.preventDefault(); save(text, statusUntil(after)); }}>
-      <input aria-label={t('status.set')} placeholder={t('status.placeholder')} value={text} maxLength={STATUS_MAX} list="status-presets"
-        onChange={(e) => setText(e.target.value)} />
-      <datalist id="status-presets">{(['p1', 'p2', 'p3', 'p4', 'p5'] as const).map((k) => <option key={k} value={t(`status.${k}`)} />)}</datalist>
-      <select aria-label={t('status.clearAfter')} value={after} onChange={(e) => setAfter(e.target.value)}>
-        {(['never', 'h1', 'today', 'week'] as const).map((k) => <option key={k} value={k}>{t(`status.${k}`)}</option>)}
-      </select>
-      <button type="submit" className="btn small primary">{t('common.save')}</button>
-    </form>
-    {status.text && <button type="button" onClick={() => save('', null)}>{t('status.clear')}</button>}
+    {!editing
+      ? <div className="acct-row">
+        <button type="button" className="acct-status" onClick={() => setEditing(true)}>
+          <Icon name="smilePlus" size={16} />
+          {status.text ? <>{status.text}{until && <span className="faint"> · {until}</span>}</> : <span className="faint">{t('status.set')} …</span>}
+        </button>
+        {status.text && <button type="button" className="acct-x" aria-label={t('status.clear')} onClick={() => save('', null)}><Icon name="x" size={14} /></button>}
+      </div>
+      : <form className="status-form" onSubmit={(e) => { e.preventDefault(); save(text, statusUntil(after)); }}>
+        <input className="field-input" autoFocus aria-label={t('status.set')} placeholder={t('status.placeholder')} value={text} maxLength={STATUS_MAX}
+          onChange={(e) => setText(e.target.value)} />
+        <div className="acct-pills wrap">{(['p1', 'p2', 'p3', 'p4', 'p5'] as const).map((k) =>
+          <button key={k} type="button" className="acct-pill" onClick={() => setText(t(`status.${k}`))}>{t(`status.${k}`)}</button>)}</div>
+        <div className="section-label" style={{ padding: '4px 0 0' }}>{t('status.clearAfter')}</div>
+        <div className="acct-pills wrap" role="radiogroup" aria-label={t('status.clearAfter')}>
+          {(['never', 'h1', 'today', 'week'] as const).map((k) =>
+            <button key={k} type="button" role="radio" aria-checked={after === k} className="acct-pill" onClick={() => setAfter(k)}>{t(`status.${k}`)}</button>)}
+        </div>
+        <div className="acct-actions">
+          <button type="button" className="btn small" onClick={() => { setEditing(false); setText(status.text ?? ''); }}>{t('common.cancel')}</button>
+          <button type="submit" className="btn small primary">{t('common.save')}</button>
+        </div>
+      </form>}
   </div>;
 }

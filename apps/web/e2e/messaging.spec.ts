@@ -147,7 +147,7 @@ test('appear offline: no presence, typing or read receipts until back online', a
   await expect(status).toHaveText('Online');
 
   await lena.getByLabel('Konto').click();
-  await lena.getByRole('group', { name: 'Als offline anzeigen' }).getByRole('button', { name: 'Bis ausgeschaltet' }).click();
+  await lena.getByRole('group', { name: 'Offline anzeigen' }).getByRole('button', { name: 'Dauerhaft' }).click();
   await expect(lena.getByText('Wird als offline angezeigt')).toBeVisible();
   await expect(status).not.toHaveText('Online');
 
@@ -257,8 +257,9 @@ test('status text and remind me later', async ({ browser }) => {
   await arvid.goto('/');
   await arvid.getByLabel('Konto').click();
   const group = arvid.getByRole('group', { name: 'Status' });
-  await group.getByLabel('Status setzen').fill('🌴 Im Urlaub');
-  await group.getByRole('combobox', { name: 'Löschen' }).selectOption('today');
+  await group.getByRole('button', { name: 'Status setzen …' }).click();
+  await group.getByRole('button', { name: '🌴 Im Urlaub' }).click();
+  await group.getByRole('radio', { name: 'Heute Abend' }).click();
   await group.getByRole('button', { name: 'Speichern' }).click();
   await expect(group.getByRole('button', { name: 'Status entfernen' })).toBeVisible();
   await expect(group).toContainText('bis');

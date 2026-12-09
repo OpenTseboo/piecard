@@ -42,9 +42,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <Avatar id={me.id} name={me.name} size={36} />
             <StatusDot />
           </summary>
-          <div className="menu-list up">
-            <div style={{ padding: '6px 10px' }}><b>{me.name}</b><div className="faint" style={{ fontSize: 12 }}>{me.email}</div></div>
-            {me.role !== 'guest' && <><StatusMenu /><DndMenu /><OfflineMenu /></>}
+          <div className="menu-list up acct">
+            <div className="acct-head"><Avatar id={me.id} name={me.name} size={36} /><div><b>{me.name}</b><div className="faint" style={{ fontSize: 12 }}>{me.email}</div></div></div>
+            {me.role !== 'guest' && <><StatusMenu /><hr className="menu-sep" /><DndMenu /><OfflineMenu /></>}
+            <hr className="menu-sep" />
             <form action={logout}><button style={{ width: '100%' }}>{t('rail.logout')}</button></form>
           </div>
         </details>
