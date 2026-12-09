@@ -69,9 +69,15 @@ export function RealtimeConnection({ url }: { url: string }) {
       };
     }
     const wake = () => { if (!ws || ws.readyState > 1) { clearTimeout(timer); retry = 0; connect(); } };
+    // Tell realtime this device is the one in use (rings only the last active device), at most once a minute.
+    let lastSent = 0;
+    const active = () => { const n = Date.now(); if (n - lastSent > 60_000 && ws?.readyState === 1) { lastSent = n; ws.send('{"type":"active"}'); } };
+    window.addEventListener('focus', active);
+    window.addEventListener('keydown', active);
+    window.addEventListener('pointerdown', active);
     window.addEventListener('online', wake);
     connect();
-    return () => { stopped = true; clearTimeout(timer); window.removeEventListener('online', wake); ws?.close(); };
+    return () => { stopped = true; clearTimeout(timer); window.removeEventListener('online', wake); window.removeEventListener('focus', active); window.removeEventListener('keydown', active); window.removeEventListener('pointerdown', active); ws?.close(); };
   }, [url]);
   return null;
 }
