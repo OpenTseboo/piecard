@@ -13,11 +13,16 @@ export default function Overlay() {
   const [probe, setProbe] = useState(false);
   useEffect(() => {
     let since = 0, strokes: Stroke[] = [];
-    const draw = () => {
+    let frame = 0;
+    const draw = () => { if (!frame) frame = requestAnimationFrame(paint); }; // at most once per frame
+    const paint = () => {
+      frame = 0;
       const c = canvas.current!, dpr = devicePixelRatio || 1, w = innerWidth, h = innerHeight;
-      c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+      // Resizing reallocates the canvas and flickers: only when the size changed, else just clear.
+      if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
       const ctx = c.getContext('2d')!;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
       render(ctx, fresh(strokes), w, h);
     };
     const iv = setInterval(async () => {
@@ -28,7 +33,7 @@ export default function Overlay() {
     window.__overlay = (s) => { strokes = s; draw(); };
     window.__probe = setProbe;
     addEventListener('resize', draw);
-    return () => { clearInterval(iv); removeEventListener('resize', draw); };
+    return () => { clearInterval(iv); cancelAnimationFrame(frame); removeEventListener('resize', draw); };
   }, []);
   return <>
     <style>{'html,body{background:transparent!important;overflow:hidden}:root{color-scheme:normal!important}'}</style>

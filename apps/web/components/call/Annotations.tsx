@@ -124,16 +124,13 @@ export function Annotations({ wire, shareKey, video, drawing, canClear, sharerId
   useEffect(() => {
     const c = canvas.current;
     if (!c || !box.w) return;
-    const dpr = devicePixelRatio || 1;
-    c.width = Math.round(box.w * dpr);
-    c.height = Math.round(box.h * dpr);
+    // Resize (which blanks the canvas) and redraw in the same frame, and only when the size changed: else every render flickers.
+    const dpr = devicePixelRatio || 1, w = Math.round(box.w * dpr), h = Math.round(box.h * dpr);
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const ctx = c.getContext('2d')!;
-    const id = requestAnimationFrame(() => {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, box.w, box.h);
-      render(ctx, baked ? strokes.filter((s) => s.id === live.current?.id) : strokes, box.w, box.h);
-    });
-    return () => cancelAnimationFrame(id);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, box.w, box.h);
+    render(ctx, baked ? strokes.filter((s) => s.id === live.current?.id) : strokes, box.w, box.h);
   }); // every render: laser strokes fade over time
 
   // Pen points go out every 40 ms while drawing, so others see the stroke grow.
@@ -187,6 +184,7 @@ export function Annotations({ wire, shareKey, video, drawing, canClear, sharerId
     const l = live.current;
     if (l?.buf.length) local({ t: 'pts', id: l.id, pts: l.shape ? [l.buf[l.buf.length - 1]] : l.buf, ...(l.shape ? { replace: true as const } : {}) });
     live.current = null;
+    tick((n) => n + 1); // baked: drop my finished stroke from the canvas, the capture shows it now
     busy(false);
   }
   const commitText = () => {
