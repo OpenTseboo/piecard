@@ -38,13 +38,14 @@ const clean = (v: string) => {
   return v.replaceAll(';', '\\;');
 };
 
-type ConfAccount = Pick<Account, 'id' | 'workspaceId' | 'userId' | 'server' | 'username' | 'displayName' | 'number' | 'transport'>;
+type ConfAccount = Pick<Account, 'id' | 'workspaceId' | 'userId' | 'server' | 'domain' | 'username' | 'displayName' | 'number' | 'transport'>;
 
 // Endpoint name = account id. SIP 5060 is not published: inbound INVITEs come only through the registration's NAT
 // entry, so a short expiration and qualify keep it open. send_pai + trust_id_outbound carry CLIR (CALLERID(pres)) out. The dialplan (context from-provider) reads PC_ACCOUNT and hands it to web.
 export function accountConf(a: ConfAccount, password: string): string {
   const [id, server, user] = [clean(a.id), clean(a.server), clean(a.username)];
-  const uri = `sip:${server}${a.transport === 'udp' ? '' : `;transport=${a.transport}`}`;
+  const domain = a.domain ? clean(a.domain) : server;
+  const uri = `sip:${server}${a.transport === 'udp' ? '' : `\\;transport=${a.transport}`}`; // the ; must be escaped, else it starts a comment
   const transport = `transport-${a.transport}`;
   return `[${id}]
 type=endpoint
@@ -54,10 +55,10 @@ allow=g722,alaw,ulaw
 outbound_auth=${id}-auth
 aors=${id}
 from_user=${user}
-from_domain=${server}
+from_domain=${domain}
 callerid="${clean(a.displayName).replaceAll('"', '')}" <${clean(a.number)}>
 transport=${transport}
-rtp_symmetric=yes
+${a.transport === 'tls' ? 'media_encryption=sdes\n' : ''}rtp_symmetric=yes
 force_rport=yes
 rewrite_contact=yes
 direct_media=no
@@ -83,7 +84,7 @@ type=registration
 transport=${transport}
 outbound_auth=${id}-auth
 server_uri=${uri}
-client_uri=sip:${user}@${server}
+client_uri=sip:${user}@${domain}
 contact_user=${id}
 line=yes
 endpoint=${id}

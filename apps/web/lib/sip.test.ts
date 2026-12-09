@@ -8,7 +8,7 @@ import { accountConf, openPassword, sealPassword, syncAll } from './sip.ts';
 process.env.SIP_SECRET = 'test-secret';
 
 const acc = (id: string) => ({
-  id, workspaceId: 'w1', userId: 'u-' + id, provider: 'easybell' as const, server: 'sip.easybell.de', username: 'user' + id,
+  id, workspaceId: 'w1', userId: 'u-' + id, provider: 'easybell' as const, server: 'sip.easybell.de', domain: null as string | null, username: 'user' + id,
   password: sealPassword('pw-' + id), displayName: 'Arvid', number: '+4930123456', transport: 'tls' as const,
   clir: false, allowPremium: false, createdAt: new Date(),
 });
@@ -37,6 +37,22 @@ test('accountConf has no foreign data', () => {
   assert.deepEqual(sections.filter((s) => s.includes('s3cret')).map((s) => s.split('\n')[0]), ['[a1-auth]']);
   assert.throws(() => accountConf({ ...acc('a1'), displayName: 'x\n[evil]' }, 's3cret'));
   assert.match(accountConf(acc('a1'), 'a;b'), /^password=a\\;b$/m);
+});
+
+test('accountConf uses domain for from and client uri', () => {
+  const conf = accountConf({ ...acc('a1'), server: 'pbx.easybell.de', domain: 'sip.easybell.de' }, 's3cret');
+  assert.match(conf, /^from_domain=sip\.easybell\.de$/m);
+  assert.match(conf, /^client_uri=sip:usera1@sip\.easybell\.de$/m);
+  assert.match(conf, /^server_uri=sip:pbx\.easybell\.de\\;transport=tls$/m);
+  assert.match(conf, /^contact=sip:pbx\.easybell\.de\\;transport=tls$/m);
+  assert.match(conf, /^media_encryption=sdes$/m);
+});
+
+test('accountConf without domain falls back to server, udp has no sdes', () => {
+  const conf = accountConf({ ...acc('a1'), transport: 'udp' }, 's3cret');
+  assert.match(conf, /^from_domain=sip\.easybell\.de$/m);
+  assert.match(conf, /^server_uri=sip:sip\.easybell\.de$/m);
+  assert.doesNotMatch(conf, /media_encryption/);
 });
 
 test('syncAll writes every account', async () => {
