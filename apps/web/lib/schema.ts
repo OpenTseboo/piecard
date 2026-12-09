@@ -169,7 +169,7 @@ export const auditLog = pgTable('audit_log', {
   id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
   workspaceId: workspaceId(),
   actorId: uuid().references(() => user.id, { onDelete: 'set null' }), // null: the link let the guest in (no waiting room)
-  action: text({ enum: ['link_created', 'link_revoked', 'guest_admitted'] }).notNull(),
+  action: text({ enum: ['link_created', 'link_revoked', 'guest_admitted', 'sip_saved', 'sip_deleted'] }).notNull(),
   target: text().notNull(), // human-readable: room and link or guest name
   createdAt: ts().notNull().defaultNow(),
 }, (t) => [index().on(t.workspaceId, t.createdAt), tenant()]);

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Icon } from '@/components/ui';
+import { phoneAvailable } from '@/app/(app)/phone';
 import { requireUser } from '@/lib/auth';
 import { getT } from '@/lib/i18n-server';
 import { SettingsLink } from './SettingsLink';
@@ -8,6 +9,7 @@ import { SettingsLink } from './SettingsLink';
 export default async function SettingsLayout({ children }: { children: React.ReactNode }) {
   const { user: me } = await requireUser();
   const t = await getT();
+  const phone = await phoneAvailable();
   return (
     <div className="app">
       <nav className="settings-nav" aria-label={t('settings.title')}>
@@ -17,6 +19,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
         <SettingsLink href="/settings/appearance">{t('settings.appearance')}</SettingsLink>
         <SettingsLink href="/settings/messages">{t('settings.messages')}</SettingsLink>
         {me.role !== 'guest' && <SettingsLink href="/settings/sounds">{t('settings.sounds')}</SettingsLink>}
+        {phone && <SettingsLink href="/settings/phone">{t('settings.phone')}</SettingsLink>}
         <SettingsLink href="/settings/devices">{t('settings.devices')}</SettingsLink>
         {me.role === 'admin' && <>
           <div className="section-label" style={{ margin: '16px 0 4px' }}>{t('settings.workspaceAdmin')}</div>
