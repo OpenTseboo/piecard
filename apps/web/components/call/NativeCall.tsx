@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { leaveCall, moderateCall, type joinInfo } from '@/app/(app)/calls';
 import { admitGuest } from '@/app/(app)/guests';
-import { desktop } from '@/lib/desktop';
+import { desktop, desktopOrThrow } from '@/lib/desktop';
 import type { ReadState } from '@/lib/chat';
 import type { Kind } from '@/lib/permissions';
 import type { Knock, MessageDto } from '@/lib/redis';
@@ -20,7 +20,7 @@ import { useElapsed } from './CallBanner';
 
 type Info = NonNullable<Awaited<ReturnType<typeof joinInfo>>>;
 type Person = { identity: string; name: string; attributes: Record<string, string>; speaking: boolean; mic: boolean };
-type Snap = { status: 'connecting' | 'failed' | 'full' } | { status: 'ended'; reason: string } | { status: 'live'; people: Person[] };
+type Snap = { status: 'connecting' | 'failed' | 'full'; error?: string } | { status: 'ended'; reason: string } | { status: 'live'; people: Person[] };
 
 const ENDED = { RoomDeleted: 'call.ended', ParticipantRemoved: 'call.removed', ClientInitiated: 'call.ended' } as Record<string, string>;
 
@@ -40,7 +40,8 @@ export function NativeCall({ info, me, title, kind, chat }: {
 
   useEffect(() => {
     let since = 0, stop = false;
-    desktop('call_join', { url: socketUrl(info.url), token: info.token, key: info.key });
+    desktopOrThrow('call_join', { url: socketUrl(info.url), token: info.token, key: info.key })
+      .catch((e) => { if (!stop) { stop = true; setSnap({ status: 'failed', error: String(e) }); } });
     // ponytail: polls the app's call state at 4 Hz, like the overlay strokes; events if it ever shows up in profiles.
     const poll = async () => {
       const r = await desktop('call_state', { since }) as [number, Snap] | null;
@@ -67,6 +68,7 @@ export function NativeCall({ info, me, title, kind, chat }: {
     return (
       <main className="call-gone" role={snap.status === 'connecting' ? 'status' : 'alert'}>
         <p>{t(msg as 'call.connecting')}</p>
+        {'error' in snap && snap.error && <p className="muted" style={{ fontSize: 12 }}>{snap.error}</p>}
         {snap.status !== 'connecting' && (
           <div className="row" style={{ gap: 8 }}>
             {msg === 'call.failed' && <button className="btn" onClick={() => location.reload()}>{t('call.rejoin')}</button>}

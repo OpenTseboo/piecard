@@ -4,4 +4,6 @@ type Internals = { invoke: (cmd: string, args?: Record<string, unknown>) => Prom
 const internals = () => (globalThis as { __TAURI_INTERNALS__?: Internals }).__TAURI_INTERNALS__;
 
 export const inDesktop = () => !!internals();
+// desktopOrThrow keeps the error (unknown command in an older app, a failed join); desktop swallows it.
+export const desktopOrThrow = (cmd: string, args?: Record<string, unknown>) => internals()?.invoke(cmd, args) ?? Promise.reject(new Error('no desktop app'));
 export const desktop = (cmd: string, args?: Record<string, unknown>) => internals()?.invoke(cmd, args).catch(() => null) ?? Promise.resolve(null);
