@@ -9,6 +9,7 @@ import type { Key } from '@/lib/i18n';
 import { getLocale, getT } from '@/lib/i18n-server';
 import { conversation, user } from '@/lib/schema';
 import { accountAction, createAccount, editAccount, importCsv } from './actions';
+import { FixedMenus } from './FixedMenus';
 
 type Sp = { q?: string; filter?: string; new?: string; edit?: string; msg?: string; email?: string; n?: string; skipped?: string };
 
@@ -68,7 +69,7 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
       </div>
 
       <div className="row" style={{ flexWrap: 'wrap', gap: 20, alignItems: 'flex-start' }}>
-        <div className="table-wrap">
+        <div className="table-wrap"><FixedMenus />
           <table className="accounts">
             <thead><tr>
               <th>{t('accounts.colName')}</th><th>{t('accounts.colRole')}</th><th>{t('accounts.colStatus')}</th>

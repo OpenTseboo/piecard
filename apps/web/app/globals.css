@@ -457,6 +457,7 @@ table.rules td select { height: 34px; border-radius: 8px; border: 1px solid var(
 @media (max-width: 700px) {
   .mobile-only { display: inline-flex !important; }
   .app { flex-direction: column; height: 100dvh; }
+  .main { min-height: 0; } /* column flex: without it the main grows with the log and pushes the composer off screen */
   .app:has(.sidebar[data-home]) .main { display: none; }
   .app:has(.sidebar:not([data-home])) :is(.sidebar, .rail) { display: none; }
   .sidebar { width: auto; flex: 1; min-height: 0; border-right: 0; }

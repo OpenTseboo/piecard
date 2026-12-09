@@ -91,12 +91,26 @@ export function Conversation({ id, me, quick, title, guests, initial, hasMore: i
   const [reply, setReply] = useState<Item | null>(null);
   const log = useRef<HTMLDivElement>(null);
   const stick = useRef(!focus);
+  const lastTop = useRef(0);
   const jumpTo = useRef<number | null>(null);
 
   useLayoutEffect(() => {
     if (jumpTo.current && flash(jumpTo.current)) { jumpTo.current = null; return; }
     if (stick.current && log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [items]);
+
+  // Things that grow the log after render (images, "seen by", a taller composer, the phone keyboard)
+  // would leave a stuck view short of the bottom: follow them.
+  useEffect(() => {
+    const el = log.current!;
+    const follow = () => { if (stick.current) el.scrollTop = el.scrollHeight; };
+    const ro = new ResizeObserver(follow);
+    ro.observe(el);
+    const mo = new MutationObserver(follow);
+    mo.observe(el, { childList: true, subtree: true });
+    el.addEventListener('load', follow, true); // capture: load does not bubble
+    return () => { ro.disconnect(); mo.disconnect(); el.removeEventListener('load', follow, true); };
+  }, []);
 
   useEffect(() => {
     const read = () => {
@@ -151,7 +165,13 @@ export function Conversation({ id, me, quick, title, guests, initial, hasMore: i
     <MentionNames.Provider value={useMemo(() => mentionNames(members), [members])}>
       {!online && <div className="notice" role="status" style={{ margin: '12px 20px 0' }}>{t('conv.offline')}</div>}
       <div className="log" role="log" aria-label={t('conv.messages')} ref={log}
-        onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
+        onScroll={(e) => {
+          // Only scrolling up unsticks: content that grows after our scroll-to-bottom must not.
+          const el = e.currentTarget;
+          if (el.scrollHeight - el.scrollTop - el.clientHeight < 40) stick.current = true;
+          else if (el.scrollTop < lastTop.current) stick.current = false;
+          lastTop.current = el.scrollTop;
+        }}>
         {hasMore && <button className="btn small" style={{ alignSelf: 'center' }} onClick={older}>{t('conv.loadOlder')}</button>}
         {!hasMore && intro}
         {!items.length && <p className="faint" style={{ margin: intro ? '0 auto' : 'auto' }}>{t('conv.empty')}</p>}

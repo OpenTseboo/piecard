@@ -414,3 +414,23 @@ test('MCP: token from settings, tools act with my rights, revoke ends access', a
   await expect(arvid.locator('.set-row', { hasText: 'Gültig bis' })).toHaveCount(0);
   expect((await rpc('ping')).status()).toBe(401);
 });
+
+test('phone: composer stays on screen in a long chat; row menus in the accounts table are not clipped', async ({ browser }) => {
+  const arvid = await (await browser.newContext({ locale: 'de-DE', viewport: { width: 390, height: 700 } })).newPage();
+  await sql`update "user" set status = 'active' where email = 'lena@m2.example'`; // runs alone too
+  await login(arvid, 'arvid@m2.example');
+  await arvid.goto('/new');
+  await arvid.getByLabel(/Lena Hoffmann/).check();
+  await arvid.getByRole('button', { name: 'Starten' }).click();
+  const box = arvid.getByLabel('Nachricht an Lena Hoffmann');
+  for (let i = 0; i < 25; i++) { await box.fill(`Zeile ${i}`); await box.press('Enter'); }
+  await expect(arvid.locator('.msg.pending')).toHaveCount(0, { timeout: 15000 }); // queued sends would be lost on reload
+  await arvid.reload();
+  await expect(box).toBeInViewport({ ratio: 1 });
+  await expect(arvid.getByText('Zeile 24', { exact: true })).toBeInViewport();
+
+  await arvid.setViewportSize({ width: 1280, height: 400 });
+  await arvid.goto('/settings/accounts');
+  await arvid.getByLabel('Aktionen für Lena Hoffmann').click();
+  await expect(arvid.getByRole('button', { name: 'Deaktivieren' })).toBeInViewport({ ratio: 1 });
+});
