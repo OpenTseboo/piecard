@@ -12,7 +12,7 @@ import { Icon } from './ui';
 
 type Tone = { id: string; name: string; mime: string; size: number };
 type Named = { id: string; name: string };
-const META = { nordlicht: 'tone.metaNordlicht', glas: 'tone.metaGlas', puls: 'tone.metaPuls', welle: 'tone.metaWelle', retro: 'tone.metaRetro' } as const;
+const META = { nordlicht: 'tone.metaNordlicht', glas: 'tone.metaGlas', puls: 'tone.metaPuls', welle: 'tone.metaWelle', retro: 'tone.metaRetro', klassik: 'tone.metaKlassik' } as const;
 const EXT: Record<string, string> = { mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg' };
 
 // Settings › Sounds & ringtones. Every change saves right away (debounced) and syncs to my other devices.

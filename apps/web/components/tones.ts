@@ -11,6 +11,7 @@ const P: Record<(typeof BUILTIN)[number], Pattern> = {
   puls: { wave: 'square', gain: 0.06, every: 2, notes: [[440, 0, 0.12], [440, 0.2, 0.12], [440, 0.4, 0.12]] },
   welle: { wave: 'sine', gain: 0.18, every: 4, notes: [[392, 0, 1.6], [523, 1.2, 2]] },
   retro: { wave: 'square', gain: 0.05, every: 3, notes: Array.from({ length: 10 }, (_, i): Note => [i % 2 ? 1200 : 1000, i * 0.08, 0.08]) },
+  klassik: { wave: 'sine', gain: 0.18, every: 5, notes: Array.from({ length: 10 }, (_, i): Note => [i % 2 ? 450 : 425, i * 0.1, 0.1]) }, // two-tone phone ring: 1 s on, 4 s off
 };
 export const isBuiltin = (tone: string): tone is keyof typeof P => tone in P;
 
