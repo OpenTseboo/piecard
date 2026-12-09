@@ -164,7 +164,10 @@ export async function syncPhone(workspaceId: string, id: string, event: 'partici
   const row = await d.store.get(workspaceId, id);
   if (!row) return false;
   if (event === 'room_finished' || identity?.startsWith('sip_') || identity === row.userId) {
-    if (await d.store.transition(workspaceId, id, 'answered', { status: 'ended', endedAt: new Date() })) await d.deleteRoom(roomOf(row)).catch(() => {});
+    const now = new Date();
+    if (await d.store.transition(workspaceId, id, 'answered', { status: 'ended', endedAt: now })) await d.deleteRoom(roomOf(row)).catch(() => {});
+    // never connected (e.g. web restarted while it rang): do not leave it counting as active
+    else if (event === 'room_finished') await d.store.transition(workspaceId, id, 'ringing', { status: row.direction === 'out' ? 'failed' : 'missed', endedAt: now });
   }
   return true;
 }
@@ -182,8 +185,14 @@ export async function dial(workspaceId: string, userId: string, raw: string, d?:
   if (await d.rateLimited('phone:' + userId, 10, 60)) return { error: 'rate' };
   if ((await d.store.activeCount(workspaceId, userId)) >= 2) return { error: 'busy' };
   const row = await d.store.insert({ workspaceId, userId, direction: 'out', remote: e164, status: 'ringing' });
-  await d.createRoom(roomOf(row));
-  const t = await d.token(workspaceId, userId, row.id);
+  let t;
+  try {
+    await d.createRoom(roomOf(row));
+    t = await d.token(workspaceId, userId, row.id);
+  } catch (e) {
+    await d.store.transition(workspaceId, row.id, 'ringing', { status: 'failed', endedAt: new Date() });
+    throw e;
+  }
   void d.sipDial(e164, roomOf(row), acc).then(
     () => d.store.transition(workspaceId, row.id, 'ringing', { status: 'answered', answeredAt: new Date() }),
     async () => {

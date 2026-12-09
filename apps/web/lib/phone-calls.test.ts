@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { answer, decline, dial, hangup, ended, hookAuthorized, incoming, syncPhone, type Deps, type PhoneRow } from './phone-calls.ts';
 
-function setup(o: { online?: boolean; phone?: boolean; allDevices?: boolean; premium?: boolean; clir?: boolean; sipFails?: boolean; sipHangs?: boolean } = {}) {
+function setup(o: { online?: boolean; phone?: boolean; allDevices?: boolean; premium?: boolean; clir?: boolean; sipFails?: boolean; sipHangs?: boolean; roomFails?: boolean } = {}) {
   const sips: { number: string; room: string; account: { id: string; clir: boolean } }[] = [];
   const hits: Record<string, number> = {};
   const rows: PhoneRow[] = [];
@@ -13,7 +13,7 @@ function setup(o: { online?: boolean; phone?: boolean; allDevices?: boolean; pre
     ami: async (a) => { amis.push(a); return []; },
     publish: async (_w, to, event) => { events.push({ to, event }); },
     isOnline: async () => o.online ?? true,
-    createRoom: async (n) => { rooms.push('+' + n); },
+    createRoom: async (n) => { if (o.roomFails) throw new Error('lk down'); rooms.push('+' + n); },
     deleteRoom: async (n) => { rooms.push('-' + n); },
     rateLimited: async (k, max) => (hits[k] = (hits[k] ?? 0) + 1) > max,
     sipDial: async (number, room, account) => { sips.push({ number, room, account }); if (o.sipHangs) await new Promise(() => {}); if (o.sipFails) throw new Error('no answer'); },
@@ -215,4 +215,17 @@ test('hangup ends answered call, fails one that never connected', async () => {
   await hangup('w', 'u', 'call0', t.deps);
   assert.equal(t.rows[0].status, 'ended');
   assert.ok(t.rooms.includes('-w.call0'));
+});
+
+test('room_finished closes a ringing outgoing call as failed', async () => {
+  const t = setup({ sipHangs: true });
+  await dial('w', 'u', '+49221470', t.deps);
+  assert.equal(await syncPhone('w', 'call0', 'room_finished', undefined, t.deps), true);
+  assert.equal(t.rows[0].status, 'failed');
+});
+
+test('dial marks the row failed when the room cannot be created', async () => {
+  const t = setup({ roomFails: true });
+  await assert.rejects(dial('w', 'u', '+49221470', t.deps), /lk down/);
+  assert.equal(t.rows[0].status, 'failed');
 });
