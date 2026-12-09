@@ -13,12 +13,42 @@ const TOOLS: [Tool, Parameters<typeof Icon>[0]['name']][] = [
 ];
 const te = new TextEncoder(), td = new TextDecoder();
 
+export type Peer = { identity: string; name?: string; attributes: Record<string, string> };
+// What drawing needs from a call: livekit-client in the browser (liveKitWire), the desktop app's native call on Linux (NativeCall).
+export type Wire = {
+  me: string;
+  send: (topic: string, data: Uint8Array<ArrayBuffer>, opts: { reliable: boolean; to?: string[] }) => void;
+  setAttrs: (attrs: Record<string, string>) => void;
+  onData: (cb: (payload: Uint8Array, from: Peer, topic?: string) => void) => () => void;
+  onJoin: (cb: (identity: string) => void) => () => void;
+};
+
+export const liveKitWire = (room: Room): Wire => ({
+  me: room.localParticipant.identity,
+  send: (topic, data, { reliable, to }) => { room.localParticipant.publishData(data, { reliable, topic, destinationIdentities: to }).catch(() => {}); },
+  setAttrs: (attrs) => { room.localParticipant.setAttributes(attrs).catch(() => {}); },
+  onData: (cb) => {
+    const f = (payload: Uint8Array, p?: Participant, _k?: unknown, topic?: string) => { if (p) cb(payload, { identity: p.identity, name: p.name, attributes: p.attributes }, topic); };
+    room.on(RoomEvent.DataReceived, f);
+    return () => { room.off(RoomEvent.DataReceived, f); };
+  },
+  onJoin: (cb) => {
+    const f = (p: Participant) => cb(p.identity);
+    room.on(RoomEvent.ParticipantConnected, f);
+    return () => { room.off(RoomEvent.ParticipantConnected, f); };
+  },
+});
+
+// The shared screen: a <video> in the browser, a <canvas> with JPEG frames in the Linux app.
+type Media = HTMLVideoElement | HTMLCanvasElement;
+const size = (m: Media) => m instanceof HTMLVideoElement ? [m.videoWidth, m.videoHeight] : [m.width, m.height];
+
 // Overlay over the shared screen: strokes for everyone, the toolbar and pointer input only in draw mode.
-export function Annotations({ room, shareKey, video, drawing, canClear, sharerId, conversationId }: {
-  room: Room; shareKey: string; video: HTMLVideoElement | null; drawing: boolean; canClear: boolean; sharerId: string; conversationId: string;
+export function Annotations({ wire, shareKey, video, drawing, canClear, sharerId, conversationId }: {
+  wire: Wire; shareKey: string; video: Media | null; drawing: boolean; canClear: boolean; sharerId: string; conversationId: string;
 }) {
   const t = useT();
-  const me = room.localParticipant;
+  const me = { identity: wire.me };
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [tool, setTool] = useState<Tool>('pen');
   const [color, setColor] = useState<Color>('red');
@@ -32,9 +62,9 @@ export function Annotations({ room, shareKey, video, drawing, canClear, sharerId
   const lastCursor = useRef(0);
   const idle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const send = (ev: Ev, to?: string[]) => me.publishData(encode(ev), { reliable: true, topic: 'draw', destinationIdentities: to }).catch(() => {});
+  const send = (ev: Ev, to?: string[]) => wire.send('draw', encode(ev), { reliable: true, to });
   const local = (ev: Ev) => { setStrokes((s) => apply(s, ev, { id: me.identity, canClear })); send(ev); };
-  const allowed = (p: Participant) => p.attributes.admin === '1' || p.identity === sharerId;
+  const allowed = (p: Peer) => p.attributes.admin === '1' || p.identity === sharerId;
 
   useEffect(() => setStrokes([]), [shareKey]); // a new share starts blank
 
@@ -44,9 +74,9 @@ export function Annotations({ room, shareKey, video, drawing, canClear, sharerId
 
   // Remote events, cursors, and the snapshot for late joiners (sent by the sharer).
   useEffect(() => {
-    const onData = (payload: Uint8Array, p?: Participant, _k?: unknown, topic?: string) => {
+    const onData = (payload: Uint8Array, p: Peer, topic?: string) => {
       // Guests draw only when their link allows it (the token carries draw=1).
-      if (!p || (p.attributes.guest === '1' && p.attributes.draw !== '1' && (topic === 'draw' || topic === 'cursor'))) return;
+      if ( (p.attributes.guest === '1' && p.attributes.draw !== '1' && (topic === 'draw' || topic === 'cursor'))) return;
       if (topic === 'draw') { const ev = decode(payload); if (ev) setStrokes((s) => apply(s, ev, { id: p.identity, canClear: allowed(p) })); }
       if (topic === 'cursor') {
         try {
@@ -55,17 +85,16 @@ export function Annotations({ room, shareKey, video, drawing, canClear, sharerId
         } catch { /* ignore */ }
       }
     };
-    const onJoin = (p: Participant) => { if (me.identity === sharerId) send({ t: 'snap', strokes: mine.current }, [p.identity]); };
-    room.on(RoomEvent.DataReceived, onData);
-    room.on(RoomEvent.ParticipantConnected, onJoin);
+    const onJoin = (id: string) => { if (me.identity === sharerId) send({ t: 'snap', strokes: mine.current }, [id]); };
+    const offData = wire.onData(onData), offJoin = wire.onJoin(onJoin);
     const sweep = setInterval(() => setCursors((m) => Object.fromEntries(Object.entries(m).filter(([, c]) => Date.now() - c.at < 3000))), 1000);
-    return () => { room.off(RoomEvent.DataReceived, onData); room.off(RoomEvent.ParticipantConnected, onJoin); clearInterval(sweep); };
-  }, [room, sharerId]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { offData(); offJoin(); clearInterval(sweep); };
+  }, [wire, sharerId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Follow the visible video area.
   useEffect(() => {
     if (!video) return;
-    const fit = () => setBox(contentBox(video.clientWidth, video.clientHeight, video.videoWidth, video.videoHeight));
+    const fit = () => { const [w, h] = size(video); setBox(contentBox(video.clientWidth, video.clientHeight, w, h)); };
     const ro = new ResizeObserver(fit);
     ro.observe(video);
     video.addEventListener('resize', fit);
@@ -107,8 +136,8 @@ export function Annotations({ room, shareKey, video, drawing, canClear, sharerId
   };
   const busy = (on: boolean) => {
     clearTimeout(idle.current);
-    if (on) me.setAttributes({ drawing: '1' }).catch(() => {});
-    else idle.current = setTimeout(() => me.setAttributes({ drawing: '0' }).catch(() => {}), 1500);
+    if (on) wire.setAttrs({ drawing: '1' });
+    else idle.current = setTimeout(() => wire.setAttrs({ drawing: '0' }), 1500);
   };
   const erase = (p: Pt) => { for (const s of mine.current) if (s.author === me.identity && hits(s, p)) local({ t: 'del', id: s.id }); };
 
@@ -130,7 +159,7 @@ export function Annotations({ room, shareKey, video, drawing, canClear, sharerId
     const now = performance.now();
     if (now - lastCursor.current > 33) {
       lastCursor.current = now;
-      me.publishData(te.encode(JSON.stringify({ x: p[0], y: p[1], color })), { reliable: false, topic: 'cursor' }).catch(() => {});
+      wire.send('cursor', te.encode(JSON.stringify({ x: p[0], y: p[1], color })), { reliable: false });
     }
     if (!(e.buttons & 1)) return;
     if (tool === 'eraser') erase(p);
@@ -149,11 +178,12 @@ export function Annotations({ room, shareKey, video, drawing, canClear, sharerId
   const undo = () => { const last = [...strokes].reverse().find((s) => s.author === me.identity); if (last) local({ t: 'del', id: last.id }); };
 
   async function save() {
-    if (!video?.videoWidth) return;
+    const [vw, vh] = video ? size(video) : [0, 0];
+    if (!video || !vw) return;
     setStatus(t('draw.saving'));
     try {
       const c = document.createElement('canvas');
-      c.width = video.videoWidth; c.height = video.videoHeight;
+      c.width = vw; c.height = vh;
       const ctx = c.getContext('2d')!;
       ctx.drawImage(video, 0, 0);
       render(ctx, strokes, c.width, c.height);

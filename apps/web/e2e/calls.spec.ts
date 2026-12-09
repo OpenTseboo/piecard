@@ -125,15 +125,31 @@ test('Linux desktop app: the app joins the call natively, the page draws people 
     delete w.RTCRtpScriptTransform;
     delete (RTCRtpSender.prototype as unknown as Record<string, unknown>).createEncodedStreams;
     const calls: [string, unknown][] = (w.__calls = []);
-    let mic = true;
+    let mic = true, screen: string | null = null, reacted = false, n = 0;
+    // A JPEG frame as the app hands it out: 8 bytes frame number, then the image.
+    const frame = async () => {
+      const c = document.createElement('canvas'); c.width = 320; c.height = 180;
+      const jpeg = await new Promise<Blob>((ok) => c.toBlob((b) => ok(b!), 'image/jpeg'));
+      const out = new Uint8Array(8 + jpeg.size);
+      new DataView(out.buffer).setBigUint64(0, BigInt(++n), true);
+      out.set(new Uint8Array(await jpeg.arrayBuffer()), 8);
+      return out.buffer;
+    };
     w.__TAURI_INTERNALS__ = {
       invoke: async (cmd: string, args: { on?: boolean }) => {
-        calls.push([cmd, args]);
+        if (cmd !== 'call_data' && cmd !== 'call_frame' && cmd !== 'call_state') calls.push([cmd, args]);
         if (cmd === 'call_mic') mic = !!args.on;
+        if (cmd === 'call_share') screen = args.on ? 'TR_screen' : null;
+        if (cmd === 'call_frame') return frame();
+        if (cmd === 'call_data') {
+          if (reacted || mic) return []; // after the mute click, so the test sees it float
+          reacted = true;
+          return [[1, { from: 'x', topic: 'reaction', payload: Array.from(new TextEncoder().encode('🎉')) }]];
+        }
         if (cmd !== 'call_state') return null;
-        return [calls.length, { status: 'live', people: [
-          { identity: 'me', name: 'Lena Hoffmann', attributes: {}, speaking: false, mic },
-          { identity: 'x', name: 'Arvid H.', attributes: { hand: '1' }, speaking: true, mic: true },
+        return [calls.length + (screen ? 1000 : 0), { status: 'live', people: [
+          { identity: 'me', name: 'Lena Hoffmann', attributes: {}, speaking: false, mic, cam: null, screen },
+          { identity: 'x', name: 'Arvid H.', attributes: { hand: '1' }, speaking: true, mic: true, cam: null, screen: null },
         ] }];
       },
     };
@@ -154,6 +170,21 @@ test('Linux desktop app: the app joins the call natively, the page draws people 
   expect(join?.token).toBeTruthy();
   await lena.getByRole('button', { name: 'Mikrofon' }).click();
   await expect(lena.locator('.tile', { hasText: 'Lena Hoffmann' }).getByLabel('stumm')).toBeVisible();
+  // Reactions come and go over the data channel.
+  await expect(lena.locator('.tile', { hasText: 'Arvid H.' }).locator('.float-emoji')).toHaveText('🎉');
+  await lena.locator('summary', { hasText: 'Reaktion' }).click();
+  await lena.getByRole('button', { name: '👍' }).click();
+  // Screen share: the app captures, the page shows the frames on the stage and allows drawing.
+  await lena.getByRole('button', { name: 'Bildschirm teilen' }).click();
+  const stage = lena.getByRole('region', { name: 'Geteilter Bildschirm von Lena Hoffmann' });
+  await expect(stage).toBeVisible();
+  await expect.poll(() => stage.locator('.stage-video > canvas').evaluate((c: HTMLCanvasElement) => c.width)).toBe(320);
+  await expect(lena.getByRole('button', { name: 'Malen' })).toBeEnabled();
+  await lena.getByRole('button', { name: 'Freigabe beenden' }).click();
+  await expect(stage).toBeHidden();
+  const sent = await lena.evaluate(() => (window as unknown as { __calls: [string, { topic?: string; on?: boolean }][] }).__calls);
+  expect(sent.some(([c, a]) => c === 'call_send' && a.topic === 'reaction')).toBe(true);
+  expect(sent.filter(([c]) => c === 'call_share').map(([, a]) => a.on)).toEqual([true, false]);
   await lena.getByRole('button', { name: 'Verlassen' }).click();
   await expect(lena).not.toHaveURL(/\/call\//);
   expect(await lena.evaluate(() => (window as unknown as { __calls: [string][] }).__calls.some((c) => c[0] === 'call_leave'))).toBe(true);

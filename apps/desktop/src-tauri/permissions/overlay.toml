@@ -6,4 +6,4 @@ commands.allow = ["overlay", "overlay_strokes"]
 [[permission]]
 identifier = "allow-native-call"
 description = "Join a call with the app's own WebRTC (Linux, where the webview has none): microphone, speaker, end-to-end key."
-commands.allow = ["call_join", "call_state", "call_mic", "call_attrs", "call_key", "call_leave"]
+commands.allow = ["call_join", "call_state", "call_data", "call_send", "call_frame", "call_share", "call_mic", "call_attrs", "call_key", "call_leave"]

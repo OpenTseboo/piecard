@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   DisconnectReason, ExternalE2EEKeyProvider, isE2EESupported, Room, RoomEvent, Track,
   type Participant, type RemoteTrack,
@@ -18,8 +18,8 @@ import { Conversation } from '../Conversation';
 import { useT } from '../I18n';
 import { useRealtime } from '../Realtime';
 import { Avatar, Icon } from '../ui';
-import { Annotations } from './Annotations';
-import { NativeCall } from './NativeCall';
+import { Annotations, liveKitWire } from './Annotations';
+import { NativeCall, REACTIONS } from './NativeCall';
 import { useElapsed } from './CallBanner';
 
 type Info = NonNullable<Awaited<ReturnType<typeof joinInfo>>>;
@@ -27,7 +27,6 @@ type Me = { id: string; name: string; guest?: string | null };
 type State = 'connecting' | 'live' | 'ended' | 'removed' | 'failed' | 'e2ee' | 'native' | 'full' | 'left';
 type Float = { key: number; identity: string; emoji: string };
 
-const REACTIONS = ['👍', '👏', '😂', '❤️', '🎉', '😮'];
 const enc = new TextEncoder(), dec = new TextDecoder();
 const RERENDER = [
   RoomEvent.ParticipantConnected, RoomEvent.ParticipantDisconnected, RoomEvent.TrackSubscribed, RoomEvent.TrackUnsubscribed,
@@ -58,6 +57,7 @@ export function CallRoom({ info, me, title, kind, video, chat }: {
   const [mediaDenied, setMediaDenied] = useState(false);
   const [floats, setFloats] = useState<Float[]>([]);
   const [screenEl, setScreenEl] = useState<HTMLVideoElement | null>(null);
+  const wire = useMemo(() => room && liveKitWire(room), [room]);
   const [knocks, setKnocks] = useState<Knock[]>(info.waiting);
   const [inviting, setInviting] = useState(false);
   const audioBox = useRef<HTMLDivElement>(null);
@@ -225,7 +225,7 @@ export function CallRoom({ info, me, title, kind, video, chat }: {
               </div>
               <div className="stage-video">
                 <TrackVideo track={share.track!} onEl={setScreenEl} contain />
-                <Annotations room={room} shareKey={share.trackSid} video={screenEl} drawing={draw}
+                <Annotations wire={wire!} shareKey={share.trackSid} video={screenEl} drawing={draw}
                   canClear={info.moderator || sharer.identity === me.id} sharerId={sharer.identity} conversationId={info.conversationId} />
               </div>
             </section>
