@@ -88,7 +88,7 @@ export async function accountAction(form: FormData) {
     if (action === 'drop_2fa') await set({ totpRequired: false, totpSecret: null });
     if (action === 'resend') await invite(tx, ws, target, t);
     if (action === 'reset_password') await invite(tx, ws, target, t, true);
-    if (action === 'logout') await tx.delete(authToken).where(and(eq(authToken.userId, target.id), eq(authToken.kind, 'session')));
+    if (action === 'logout') await tx.delete(authToken).where(and(eq(authToken.userId, target.id), inArray(authToken.kind, ['session', 'mcp'])));
     return null;
   });
   if (!result && (action === 'disable' || action === 'logout')) await publish(ws.id, [targetId], { type: 'logout' });

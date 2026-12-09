@@ -46,12 +46,12 @@ export const user = pgTable('user', {
   createdAt: ts().notNull().defaultNow(),
 }, (t) => [unique().on(t.workspaceId, t.email), tenant()]);
 
-// Sessions and one-time links (invite: 7 days, magic: 15 min). Only the sha256 of a token is stored.
+// Sessions, one-time links (invite: 7 days, magic: 15 min) and MCP access tokens (Bearer, 1 year, label in userAgent). Only the sha256 of a token is stored.
 export const authToken = pgTable('auth_token', {
   id: uuid().primaryKey().defaultRandom(),
   workspaceId: workspaceId(),
   userId: uuid().notNull().references(() => user.id, { onDelete: 'cascade' }),
-  kind: text({ enum: ['session', 'invite', 'magic'] }).notNull(),
+  kind: text({ enum: ['session', 'invite', 'magic', 'mcp'] }).notNull(),
   tokenHash: text().notNull().unique(),
   mfaPassed: boolean().notNull().default(false),
   userAgent: text(),

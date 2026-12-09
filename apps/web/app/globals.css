@@ -641,3 +641,4 @@ table.rules td select { height: 34px; border-radius: 8px; border: 1px solid var(
 .delete-account > summary { list-style: none; display: inline-flex; }
 .delete-account > summary::-webkit-details-marker { display: none; }
 .delete-account[open] > summary { margin-bottom: 12px; }
+.notice code { word-break: break-all; }

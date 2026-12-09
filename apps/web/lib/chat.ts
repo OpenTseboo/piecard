@@ -57,6 +57,15 @@ export async function isParticipant(tx: Tx, conversationId: string, userId: stri
   return p;
 }
 
+// An attachment I may open: in my conversation and after my history floor; unsent uploads only for the uploader.
+export async function visibleAttachment(tx: Tx, id: string, me: string) {
+  const [a] = await tx.select().from(attachment).where(eq(attachment.id, id));
+  if (!a) return null;
+  const p = a.messageId === null ? null : await isParticipant(tx, a.conversationId, me);
+  const ok = a.messageId === null ? a.uploaderId === me : !!p && a.messageId > p.historyFrom; // guests: not from before they joined
+  return ok ? a : null;
+}
+
 const attDto = (a: typeof attachment.$inferSelect): AttachmentDto => ({
   id: a.id, kind: a.kind, name: a.name, mime: a.mime, size: a.size, durationMs: a.durationMs, waveform: a.waveform, transcript: a.transcript,
 });

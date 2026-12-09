@@ -348,3 +348,68 @@ test('delete own account: password, anonymized, messages stay, last admin cannot
   await arvid.getByRole('button', { name: 'Konto endgültig löschen' }).click();
   await expect(arvid.locator('.notice.error')).toContainText('mindestens einen aktiven Admin');
 });
+
+test('MCP: token from settings, tools act with my rights, revoke ends access', async ({ browser, request }) => {
+  const arvid = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  const lena = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  await login(arvid, 'arvid@m2.example');
+  await login(lena, 'lena@m2.example');
+
+  await arvid.goto('/settings/devices');
+  await arvid.getByLabel('Name des Zugangs').fill('Claude');
+  await arvid.getByRole('button', { name: 'Zugang erstellen' }).click();
+  const token = (await arvid.locator('.notice code').first().textContent())!;
+  expect(token.length).toBeGreaterThan(30);
+
+  let n = 0;
+  const rpc = (method: string, params: object = {}, auth = token) =>
+    request.post('/api/mcp', { headers: { Authorization: `Bearer ${auth}`, Accept: 'application/json, text/event-stream' }, data: { jsonrpc: '2.0', id: ++n, method, params } });
+  const tool = async (name: string, args: object = {}) => {
+    const r = await (await rpc('tools/call', { name, arguments: args })).json();
+    return r.result as { isError?: boolean; content: { type: string; text?: string; data?: string; mimeType?: string }[] };
+  };
+  const data = async (name: string, args: object = {}) => JSON.parse((await tool(name, args)).content[0].text!);
+
+  expect((await request.post('/api/mcp', { data: { jsonrpc: '2.0', id: 0, method: 'ping' } })).status()).toBe(401);
+  const init = await (await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } })).json();
+  expect(init.result.serverInfo.name).toBe('piecard');
+  expect((await rpc('notifications/initialized')).status()).toBe(200); // has an id here, so answered; real notifications get 202
+  const tools = (await (await rpc('tools/list')).json()).result.tools.map((t: { name: string }) => t.name);
+  expect(tools).toEqual(expect.arrayContaining(['list_conversations', 'read_messages', 'send_message', 'get_file', 'search']));
+
+  expect((await data('whoami')).name).toBe('Arvid H.');
+  const lenaId = (await data('search', { query: 'Lena' })).people[0].id;
+  const dm = (await data('open_dm', { user_id: lenaId })).conversation_id;
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const sent = await data('send_message', { conversation_id: dm, text: 'Hallo von **Claude**', files: [{ name: 'punkt.png', mime_type: 'image/png', data: png }] });
+  expect(sent.files[0].kind).toBe('image');
+
+  // Lena sees it like any message from Arvid, with the image
+  await lena.goto(`/c/${dm}`);
+  const msg = lena.locator('.msg', { hasText: 'Hallo von Claude' });
+  await expect(msg.locator('strong')).toHaveText('Claude');
+  await expect(msg.locator('img').first()).toBeVisible();
+  const box = lena.getByLabel('Nachricht an Arvid H.');
+  await box.fill('Antwort von Lena');
+  await box.press('Enter');
+
+  await expect.poll(async () => (await data('read_messages', { conversation_id: dm })).map((m: { text: string }) => m.text)).toContain('Antwort von Lena');
+  const file = await tool('get_file', { file_id: sent.files[0].id });
+  expect(file.content[1]).toMatchObject({ type: 'image', mimeType: 'image/png', data: png });
+  await data('react', { message_id: sent.id, emoji: '👍' });
+  await expect(msg.locator('.chip', { hasText: '👍' }).first()).toBeVisible();
+
+  // Rights are Arvid's: no foreign conversation, no foreign message
+  expect((await tool('read_messages', { conversation_id: '00000000-0000-0000-0000-000000000000' })).isError).toBe(true);
+  const lenaMsg = (await data('read_messages', { conversation_id: dm })).find((m: { text: string }) => m.text === 'Antwort von Lena');
+  expect((await tool('edit_message', { message_id: lenaMsg.id, text: 'gehackt' })).isError).toBe(true);
+
+  const room = (await data('create_conversation', { name: 'KI-Raum', member_ids: [lenaId] })).conversation_id;
+  expect((await data('list_conversations')).find((c: { id: string }) => c.id === room).title).toBe('KI-Raum');
+  expect((await tool('create_conversation', { member_ids: [] })).isError).toBe(true);
+
+  await arvid.reload();
+  await arvid.locator('.set-row', { hasText: 'Claude' }).getByRole('button', { name: 'Widerrufen' }).click();
+  await expect(arvid.locator('.set-row', { hasText: 'Gültig bis' })).toHaveCount(0);
+  expect((await rpc('ping')).status()).toBe(401);
+});
