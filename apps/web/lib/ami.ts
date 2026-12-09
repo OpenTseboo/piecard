@@ -23,6 +23,8 @@ async function* messages(sock: Socket): AsyncGenerator<Msg> {
 export async function ami(action: Msg): Promise<Msg[]> {
   const host = process.env.AMI_HOST;
   if (!host) throw new Error('phone disabled');
+  // A line break in a key or value would inject a second action: refuse before connecting.
+  if (Object.entries(action).flat().some((v) => /[\r\n]/.test(v))) throw new Error('ami: line break in action');
   const sock = connect(Number(process.env.AMI_PORT ?? 5038), host).setEncoding('utf8');
   sock.setTimeout(10_000, () => sock.destroy(new Error('ami timeout')));
   const send = (a: Msg) => sock.write(Object.entries(a).map(([k, v]) => `${k}: ${v}\r\n`).join('') + '\r\n');

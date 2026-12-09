@@ -32,15 +32,16 @@ export function openPassword(sealed: string): string {
   return Buffer.concat([d.update(Buffer.from(data, 'base64url')), d.final()]).toString('utf8');
 }
 
-// Values come from the user: a line break would inject config sections into the file.
+// Values come from the user: a line break would inject config sections into the file, and an unescaped ; starts a comment.
 const clean = (v: string) => {
   if (/[\x00-\x1f\x7f]/.test(v)) throw new Error('invalid SIP setting');
-  return v;
+  return v.replaceAll(';', '\\;');
 };
 
 type ConfAccount = Pick<Account, 'id' | 'workspaceId' | 'userId' | 'server' | 'username' | 'displayName' | 'number' | 'transport'>;
 
-// Endpoint name = account id. The dialplan (context from-provider) reads PC_ACCOUNT and hands it to web.
+// Endpoint name = account id. SIP 5060 is not published: inbound INVITEs come only through the registration's NAT
+// entry, so a short expiration and qualify keep it open. send_pai + trust_id_outbound carry CLIR (CALLERID(pres)) out. The dialplan (context from-provider) reads PC_ACCOUNT and hands it to web.
 export function accountConf(a: ConfAccount, password: string): string {
   const [id, server, user] = [clean(a.id), clean(a.server), clean(a.username)];
   const uri = `sip:${server}${a.transport === 'udp' ? '' : `;transport=${a.transport}`}`;
@@ -56,6 +57,12 @@ from_user=${user}
 from_domain=${server}
 callerid="${clean(a.displayName).replaceAll('"', '')}" <${clean(a.number)}>
 transport=${transport}
+rtp_symmetric=yes
+force_rport=yes
+rewrite_contact=yes
+direct_media=no
+send_pai=yes
+trust_id_outbound=yes
 set_var=PC_ACCOUNT=${id}
 set_var=PC_WORKSPACE=${clean(a.workspaceId)}
 set_var=PC_USER=${clean(a.userId)}
@@ -69,6 +76,7 @@ password=${clean(password)}
 [${id}]
 type=aor
 contact=${uri}
+qualify_frequency=30
 
 [${id}-reg]
 type=registration
@@ -80,6 +88,7 @@ contact_user=${id}
 line=yes
 endpoint=${id}
 retry_interval=60
+expiration=120
 `;
 }
 
@@ -102,7 +111,7 @@ async function ownerAccounts(id?: string): Promise<Account[]> {
 export async function writeAccount(id: string): Promise<void> {
   const [a] = await ownerAccounts(id);
   if (!a) return removeAccount(id);
-  await mkdir(confDir(), { recursive: true });
+  await mkdir(confDir(), { recursive: true, mode: 0o700 });
   await write(a);
   await reload(ami);
 }
@@ -115,7 +124,7 @@ export async function removeAccount(id: string): Promise<void> {
 // Rewrites every account file from the DB and removes the rest, so the volume can be thrown away.
 export async function syncAll(deps: { accounts(): Promise<Account[]>; ami: typeof ami } = { accounts: () => ownerAccounts(), ami }): Promise<void> {
   const dir = confDir();
-  await mkdir(dir, { recursive: true });
+  await mkdir(dir, { recursive: true, mode: 0o700 });
   const accounts = await deps.accounts();
   for (const a of accounts) await write(a);
   const keep = new Set(accounts.map((a) => `${a.id}.conf`));

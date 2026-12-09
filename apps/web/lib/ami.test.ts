@@ -38,3 +38,16 @@ test('without AMI_HOST the phone is disabled', async () => {
   delete process.env.AMI_HOST;
   await assert.rejects(ami({ Action: 'Ping' }), /phone disabled/);
 });
+
+test('rejects line breaks in actions', async () => {
+  let got = '';
+  const server = createServer((s) => { s.setEncoding('utf8'); s.on('data', (d: string) => { got += d; }); }).listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  Object.assign(process.env, { AMI_HOST: '127.0.0.1', AMI_PORT: String((server.address() as { port: number }).port) });
+  try {
+    await assert.rejects(ami({ Action: 'Ping', X: 'a\r\nAction: Command' }), /line break/);
+    assert.equal(got, '');
+  } finally {
+    server.close();
+  }
+});

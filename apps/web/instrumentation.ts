@@ -6,6 +6,8 @@ export async function register() {
     // Not awaited, errors only logged: Asterisk or LiveKit may still be starting. The files are written before the
     // reload, so a later-starting Asterisk reads them anyway.
     syncAll().catch((e) => console.error('phone: syncAll failed', e));
-    ensureTrunks().catch((e) => console.error('phone: ensureTrunks failed', e));
+    // LiveKit may come up later: retry every 30 s until the trunks exist.
+    const trunks = () => ensureTrunks().catch((e) => { console.error('phone: ensureTrunks failed, retrying in 30 s', e); setTimeout(trunks, 30_000); });
+    trunks();
   }
 }

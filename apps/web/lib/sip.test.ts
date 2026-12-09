@@ -36,6 +36,7 @@ test('accountConf has no foreign data', () => {
   const sections = conf.split(/^(?=\[)/m);
   assert.deepEqual(sections.filter((s) => s.includes('s3cret')).map((s) => s.split('\n')[0]), ['[a1-auth]']);
   assert.throws(() => accountConf({ ...acc('a1'), displayName: 'x\n[evil]' }, 's3cret'));
+  assert.match(accountConf(acc('a1'), 'a;b'), /^password=a\\;b$/m);
 });
 
 test('syncAll writes every account', async () => {
