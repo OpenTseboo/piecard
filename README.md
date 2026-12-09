@@ -54,6 +54,29 @@ Ports: web `APP_PORT` (3000), realtime `RT_PORT` (3001), LiveKit-Signaling `LK_P
 
 Das Image baut `.github/workflows/image.yml` bei jedem Push auf `master`.
 
+### Telefon (SIP)
+
+Optional und standardmäßig aus. Anrufe vom und zum Telefonnetz laufen über Asterisk (registriert sich beim Anbieter) und LiveKit SIP.
+
+- Aktivieren: Der Installer fragt beim ersten Lauf „Telefon (SIP) einrichten? [j/N]“. Nicht interaktiv: `PIECARD_PHONE=1`. Er schreibt `COMPOSE_PROFILES=phone`, `PHONE_ENABLED=1`, `SIP_SECRET`, `SIP_HOOK_SECRET`, `AMI_PASSWORD`, `LIVEKIT_SIP_PASSWORD` und `EXTERNAL_IP` (öffentliche IPv4, per ipify erkannt oder mit `EXTERNAL_IP=<ip>` vorgegeben) in die `.env`. Bei einer bestehenden Installation diese Werte von Hand in die `.env` setzen (Geheimnisse mit `openssl rand -hex 32`) und `docker compose up -d` ausführen.
+- Danach pro Arbeitsbereich die Telefonie einschalten (`workspace.phone`) und unter Einstellungen ein SIP-Konto anlegen.
+- Firewall: UDP 10000-10100 (RTP) öffnen. Die SIP-Ports bleiben intern, Asterisk registriert sich ausgehend. `EXTERNAL_IP` muss die öffentliche Adresse sein, sonst bleibt das Audio stumm.
+- Coolify (`docker-compose.prod.yml`): Profil über die Umgebungsvariable `COMPOSE_PROFILES=phone` einschalten, dazu `PHONE_ENABLED=1` und `EXTERNAL_IP`.
+- Ausgehend sind Sonderziele standardmäßig gesperrt; pro Konto abschaltbar. Höchstens 10 Anrufe pro Minute und 2 gleichzeitig pro Benutzer.
+- Eingehende Anrufe werden beim Anbieter erst angenommen, wenn ein Mensch in PieCard annimmt. Ist kein Gerät online, hört der Anrufer „besetzt“; nach 45 Sekunden ohne Annahme „keine Antwort“.
+
+Beispiel easybell (Cloud PBX), so getestet:
+
+| Feld | Wert |
+|---|---|
+| Server | `pbx.easybell.de` |
+| Domain (optional) | `sip.easybell.de` |
+| Transport | TLS, Port 5061 (easybell nutzt dann SRTP, PieCard stellt das automatisch ein) |
+| Benutzername | der Benutzerteil der SIP-Adresse des easybell-Kontos |
+| Nummer | im E.164-Format, z. B. `+4922112345678` |
+
+Hinweis: Die eigene Nummer zu unterdrücken (CLIR) funktioniert bei easybell noch nicht.
+
 ## Desktop-App
 
 `apps/desktop` ist eine dünne Tauri-Hülle: Die lokale Seite `src/index.html` wählt den Server, danach zeigt das Fenster die Web-App des Tenants. Änderungen an der Web-App brauchen deshalb kein neues App-Release. Eigener Code nur für Server-Wahl, Deep Links (`piecard://join/<slug-token>?domain=<tenant>`) und das Overlay (`overlay`/`overlay_strokes`, die einzigen Befehle, die Server-Seiten aufrufen dürfen; Web-Seite: `lib/desktop.ts`, `app/overlay`).
