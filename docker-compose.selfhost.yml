@@ -101,6 +101,7 @@ services:
     image: ghcr.io/opentseboo/piecard-asterisk:latest
     pull_policy: always
     profiles: [phone]
+    depends_on: [livekit-sip]
     restart: unless-stopped
     environment:
       AMI_PASSWORD: ${AMI_PASSWORD:-}

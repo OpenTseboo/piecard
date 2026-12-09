@@ -23,6 +23,7 @@ services:
   asterisk:
     build: { context: ./apps/asterisk }
     profiles: [phone]
+    depends_on: [livekit-sip]
     environment:
       AMI_PASSWORD: ${AMI_PASSWORD:-piecard}
       LIVEKIT_SIP_PASSWORD: ${LIVEKIT_SIP_PASSWORD:-livekit}

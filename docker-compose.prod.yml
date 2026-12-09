@@ -97,6 +97,7 @@ services:
   asterisk:
     build: { context: ./apps/asterisk }
     profiles: [phone]
+    depends_on: [livekit-sip]
     restart: unless-stopped
     environment:
       AMI_PASSWORD: ${SERVICE_PASSWORD_AMI}
