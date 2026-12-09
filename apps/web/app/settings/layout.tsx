@@ -23,6 +23,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
           <SettingsLink href="/settings/accounts">{t('settings.accounts')}</SettingsLink>
           <SettingsLink href="/settings/guests">{t('settings.guests')}</SettingsLink>
         </>}
+        <div style={{ marginTop: 16 }}><SettingsLink href="/settings/about">{t('settings.about')}</SettingsLink></div>
       </nav>
       {children}
     </div>

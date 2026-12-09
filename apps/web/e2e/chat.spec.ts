@@ -127,6 +127,8 @@ test('admin creates an account, both chat in real time', async ({ browser }) => 
   await admin.goto('/settings/devices');
   await expect(admin.locator('.device-row')).toHaveCount(2);
   await expect(admin.getByText('Dieses Gerät')).toBeVisible();
+  await admin.getByRole('link', { name: 'Über PieCard' }).click();
+  await expect(admin.getByRole('link', { name: 'MIT' })).toHaveAttribute('href', /OpenTseboo\/piecard/);
   await admin.goto('/settings/profile');
   await admin.getByLabel('Aktuelles Passwort').fill('falsch-falsch-1');
   await admin.getByLabel(/Passwort \(/).fill('noch-geheimer-456');
