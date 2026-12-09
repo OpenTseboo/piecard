@@ -163,4 +163,5 @@ test('hang up while still connecting leaves and drops the token', async ({ page 
   await page.waitForTimeout(1500); // the pending join must not flip the view back
   await expect(page.getByText('Der Call ist beendet.')).toBeVisible();
   expect(await page.evaluate((k) => sessionStorage.getItem(k), key)).toBeNull();
+  await expect.poll(() => callRow(chan)).toBe('ended'); // no LiveKit webhook ever arrived
 });

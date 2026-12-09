@@ -217,6 +217,20 @@ test('hangup ends answered call, fails one that never connected', async () => {
   assert.ok(t.rooms.includes('-w.call0'));
 });
 
+test('hangup ends an answered incoming call and leaves a later webhook harmless', async () => {
+  const t = setup();
+  await incoming(p, t.deps);
+  await hangup('w', 'call0', 'call0', t.deps); // wrong user: nothing
+  await hangup('w', 'u', 'call0', t.deps); // still ringing: that is decline's job
+  assert.equal(t.rows[0].status, 'ringing');
+  await answer('w', 'u', 'call0', t.deps);
+  await hangup('w', 'u', 'call0', t.deps);
+  assert.equal(t.rows[0].status, 'ended');
+  assert.ok(t.rooms.includes('-w.call0'));
+  assert.equal(await syncPhone('w', 'call0', 'room_finished', undefined, t.deps), true);
+  assert.equal(t.rows[0].status, 'ended');
+});
+
 test('room_finished closes a ringing outgoing call as failed', async () => {
   const t = setup({ sipHangs: true });
   await dial('w', 'u', '+49221470', t.deps);

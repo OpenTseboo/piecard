@@ -82,12 +82,11 @@ export function PhoneCall({ id, remote, name, company, since }: { id: string; re
     setTyped((s) => (s + d).slice(-20));
     if (native.current) callDtmf(dtmfCode(d), d); else room?.localParticipant.publishDtmf(dtmfCode(d), d).catch(() => {});
   };
-  // Incoming: leaving the room ends the call (LiveKit webhook). Outgoing: hangupPhone also ends it for the provider.
+  // hangupPhone ends the call and the provider leg for both directions, even when no LiveKit webhook follows.
   const hangup = async () => {
     setState('ended'); // also aborts a join still in progress: `hung` stops it from flipping back to live
     hung.current = true;
-    if (native.current) desktop('call_leave'); else await left.current?.disconnect();
-    await hangupPhone(id).catch(() => {});
+    await Promise.allSettled([native.current ? desktop('call_leave') : left.current?.disconnect(), hangupPhone(id)]);
   };
 
   if (state === 'ended' || state === 'failed') return (
