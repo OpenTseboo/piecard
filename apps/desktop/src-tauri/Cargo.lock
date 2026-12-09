@@ -3206,7 +3206,7 @@ dependencies = [
 
 [[package]]
 name = "piecard-desktop"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "livekit",
  "rustls",
