@@ -4,7 +4,7 @@
 
 use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Manager, Url, Webview, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, Url, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_updater::UpdaterExt;
 
@@ -108,6 +108,32 @@ fn open_in_browser(webview: Webview) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Appends PieCard/<version> to the engine's user agent, so the device list shows the app, not "Safari" or "Edge".
+/// macOS: tauri.macos.conf.json (WKWebView has no getter for its default).
+fn user_agent(w: &WebviewWindow) -> tauri::Result<()> {
+    #[cfg(target_os = "linux")]
+    w.with_webview(|wv| {
+        use webkit2gtk::{SettingsExt, WebViewExt};
+        if let Some(s) = wv.inner().settings() {
+            s.set_user_agent_with_application_details(Some("PieCard"), Some(env!("CARGO_PKG_VERSION")));
+        }
+    })?;
+    #[cfg(windows)]
+    w.with_webview(|wv| unsafe {
+        use webview2_com::{take_pwstr, Microsoft::Web::WebView2::Win32::ICoreWebView2Settings2};
+        use windows::core::{Interface, HSTRING, PWSTR};
+        let set = || -> windows::core::Result<()> {
+            let s = wv.controller().CoreWebView2()?.Settings()?.cast::<ICoreWebView2Settings2>()?;
+            let mut ua = PWSTR::null();
+            s.UserAgent(&mut ua)?;
+            s.SetUserAgent(&HSTRING::from(format!("{} PieCard/{}", take_pwstr(ua), env!("CARGO_PKG_VERSION"))))
+        };
+        let _ = set();
+    })?;
+    let _ = w;
+    Ok(())
+}
+
 /// Polled by the overlay page. ponytail: polling at 20 Hz; push via events if it ever shows up in profiles.
 #[tauri::command]
 fn overlay_strokes(state: tauri::State<Strokes>, since: u64) -> Option<(u64, serde_json::Value)> {
@@ -164,6 +190,7 @@ fn main() {
             }
         })
         .setup(|app| {
+            user_agent(&app.get_webview_window("main").expect("main window"))?;
             #[cfg(any(target_os = "linux", windows))]
             let _ = app.deep_link().register_all(); // dev builds; installers register the scheme themselves
             let handle = app.handle().clone();

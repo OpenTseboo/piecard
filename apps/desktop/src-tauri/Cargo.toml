@@ -14,3 +14,10 @@ tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 serde_json = "1"
 tauri-plugin-updater = "2"
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "2.0" # same as wry's: user agent
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.38" # same as wry's: user agent
+windows = "0.61"
