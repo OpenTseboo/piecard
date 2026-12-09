@@ -242,6 +242,23 @@ Vorgehen: zuerst ein Spike über 1, 2 und 4 mit Arvids Konto (Entscheidung beim 
 einen Menschen“ neu bewertet, bevor weiter gebaut wird. Scheitert nur 3, kommt Telefon zuerst ohne die
 Linux-App; dort zeigt der Punkt „Telefon“ dann „im Browser öffnen“.
 
+### Ergebnis des Spikes (2026-12-10, Arvids easybell-Konto)
+
+- 1 bestanden: TLS-Registrierung bei `pbx.easybell.de:5061`. Realm und Domain sind `sip.easybell.de`, nicht der
+  Server: `from_domain`/`client_uri` brauchen also ein eigenes Feld „Domain“ im Konto-Formular (optional, Standard
+  = Server). easybell bietet über TLS nur SRTP an (`RTP/SAVP`): TLS-Konten brauchen `media_encryption=sdes`.
+  Codec G.722 durchgehend.
+- Umleitung bestanden: `Hangup(19)` nach 45 s (480) und `Hangup(17)` (486, sofort) lösen beide die
+  easybell-Umleitung aus.
+- 2 bestanden: Callee-Regel bringt den Anrufer in genau den Raum `<uuid>.<uuid>`; Ton in beide Richtungen.
+  Ausgehend über `piecard-out` mit `X-PC-Account`: richtige Nummer beim Gegenüber, Ton in beide Richtungen.
+- Gefundene Fehler (behoben): ausgehender LiveKit-Trunk braucht eine Nummernliste (`['*']`); in Dev muss LiveKit
+  auch auf `172.17.0.1` lauschen; `[from-livekit]` setzt die Rufnummer aus dem Konto, weil livekit-sip `*` sendet.
+- Offen: Rufnummernunterdrückung. easybell ignoriert `Privacy: id` mit echter PAI; ein anonymer From-Header
+  wird mit 403 abgelehnt. Nächste Schritte: Einstellung in der easybell Cloud PBX oder ein Wahl-Präfix prüfen.
+  Bis dahin ist der Schalter CLIR bei easybell wirkungslos.
+- 3 (Linux-App) noch nicht geprüft: braucht den CI-Build aus Task 10.
+
 ## Weitere Entscheidungen beim Design-Review
 
 - „Ablehnen und erinnern“: `reminder.messageId` wird nullable, dazu `phoneCallId` (nullable, genau eins von

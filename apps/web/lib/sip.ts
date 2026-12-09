@@ -153,7 +153,7 @@ export async function ensureTrunks(): Promise<void> {
     await sip.createSipDispatchRule({ type: 'callee', roomPrefix: '', randomize: false }, { name: 'piecard-callee', trunkIds: [inbound.sipTrunkId] });
   }
   if (!(await sip.listSipOutboundTrunk()).some((t) => t.name === 'piecard-out')) {
-    await sip.createSipOutboundTrunk('piecard-out', 'asterisk:5060', [], {
+    await sip.createSipOutboundTrunk('piecard-out', 'asterisk:5060', ['*'], { // LiveKit refuses an empty number list
       transport: 2 as CreateSipOutboundTrunkOptions['transport'], // SIP_TRANSPORT_TCP (@livekit/protocol is not a direct dependency)
       authUsername: 'livekit', authPassword: process.env.LIVEKIT_SIP_PASSWORD,
     });

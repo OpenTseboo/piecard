@@ -1,5 +1,7 @@
 # Dev LiveKit (docker-compose.yml). Keys devkey/secret come from --dev; the webhook goes to the local web server.
 port: 7880
+# 172.17.0.1 = docker0: livekit-sip (phone profile) reaches LiveKit there via host-gateway.
+bind_addresses: [127.0.0.1, 172.17.0.1]
 rtc:
   tcp_port: 7881
   udp_port: 7882
