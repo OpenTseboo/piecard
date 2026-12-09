@@ -61,14 +61,6 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
         <Link className="btn primary" href={href({ new: '1' })}>{t('accounts.create')}</Link>
       </div>
 
-      {process.env.PHONE_ENABLED === '1' && (
-        <AutoForm action={savePhone}>
-          <Group>
-            <Row label={t('phone.workspace')} hint={t('phone.workspaceHint')} htmlFor="phone"><Switch id="phone" name="phone" defaultChecked={ws.phone} /></Row>
-          </Group>
-        </AutoForm>
-      )}
-
       {msg && <div className={`notice${sp.msg?.startsWith('error') || sp.msg === 'exists' ? ' error' : ''}`} role="status">{msg}</div>}
 
       <div className="row" style={{ flexWrap: 'wrap' }}>
@@ -186,6 +178,13 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
           </section>
         )}
       </div>
+      {process.env.PHONE_ENABLED === '1' && (
+        <AutoForm action={savePhone}>
+          <Group>
+            <Row label={t('phone.workspace')} hint={t('phone.workspaceHint')} htmlFor="phone"><Switch id="phone" name="phone" defaultChecked={ws.phone} /></Row>
+          </Group>
+        </AutoForm>
+      )}
     </main>
   );
 }

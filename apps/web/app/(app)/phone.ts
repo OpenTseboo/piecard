@@ -4,7 +4,7 @@ import { requireUser } from '@/lib/auth';
 import { withTenant } from '@/lib/db';
 import { audit } from '@/lib/guests';
 import { answer, decline, dial, hangup, type DialResult } from '@/lib/phone-calls';
-import { normalizeNumber } from '@/lib/phone';
+import { checkSipInput } from '@/lib/phone';
 import { sealPassword, registrationState, removeAccount, writeAccount } from '@/lib/sip';
 import { sipAccount, workspace } from '@/lib/schema';
 
@@ -39,20 +39,15 @@ export async function getSipAccount(): Promise<SipAccountDto | null> {
   return { ...dto, hasPassword: true };
 }
 
-const HOST = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
-
-export async function saveSipAccount(input: SipAccountInput): Promise<void> {
+// 'invalid': nothing was written. 'sync': the account is saved but Asterisk could not be updated (reconnect retries).
+export async function saveSipAccount(input: SipAccountInput): Promise<'ok' | 'invalid' | 'sync'> {
   const { user: me, workspace: ws } = await allowed();
-  const server = String(input.server ?? '').trim().toLowerCase();
-  const domain = String(input.domain ?? '').trim().toLowerCase() || null;
-  const username = String(input.username ?? '').trim();
-  const displayName = String(input.displayName ?? '').trim();
-  const number = normalizeNumber(String(input.number ?? ''));
-  if (!['easybell', 'custom'].includes(input.provider) || !['tls', 'udp', 'tcp'].includes(input.transport)) throw new Error('invalid');
-  if (!HOST.test(server) || (domain && !HOST.test(domain)) || !username || username.length > 100 || !displayName || displayName.length > 80 || !number) throw new Error('invalid');
+  const c = checkSipInput(input);
+  if (!c || !['easybell', 'custom'].includes(input.provider) || !['tls', 'udp', 'tcp'].includes(input.transport)) return 'invalid';
+  const { server, domain, username, displayName, number } = c;
   const old = await mine(ws.id, me.id);
-  const password = input.password ? sealPassword(input.password) : old?.password; // empty = keep
-  if (!password) throw new Error('invalid');
+  const password = c.password ? sealPassword(c.password) : old?.password; // empty = keep
+  if (!password) return 'invalid';
   const v = { provider: input.provider, server, domain, username, password, displayName, number, transport: input.transport, clir: !!input.clir, allowPremium: !!input.allowPremium };
   const id = await withTenant(ws.id, async (tx) => {
     const [a] = old
@@ -61,7 +56,8 @@ export async function saveSipAccount(input: SipAccountInput): Promise<void> {
     await audit(tx, ws.id, me.id, 'sip_saved', `${input.provider} ${server} ${number}`); // never the password
     return a.id;
   });
-  await writeAccount(id);
+  try { await writeAccount(id); } catch { return 'sync'; }
+  return 'ok';
 }
 
 export async function deleteSipAccount(): Promise<void> {

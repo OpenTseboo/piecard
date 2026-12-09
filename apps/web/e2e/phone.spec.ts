@@ -26,6 +26,14 @@ test('settings save keeps password secret', async ({ page }) => {
   await expect(page.getByText('Kein SIP-Konto eingerichtet')).toBeVisible();
   await expect(page.getByLabel('Server', { exact: true })).toHaveValue('pbx.easybell.de'); // easybell template
   await expect(page.getByLabel('Domain (optional)')).toHaveValue('sip.easybell.de');
+  // A control character is refused before anything is written.
+  await page.getByLabel('Benutzername (SIP-ID)').fill('47\x0111');
+  await page.getByLabel('Passwort', { exact: true }).fill(secret);
+  await page.getByLabel('Anzeigename').fill('M9 Nord');
+  await page.getByLabel('Eigene Rufnummer').fill('0221 4711 230');
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByText('Bitte alle Angaben prüfen')).toBeVisible();
+  expect(await sql`select 1 from sip_account where workspace_id = (select id from workspace where tenant_domain = ${DOMAIN})`).toHaveLength(0);
   await page.getByLabel('Benutzername (SIP-ID)').fill('4711230');
   await page.getByLabel('Passwort', { exact: true }).fill(secret);
   await page.getByLabel('Anzeigename').fill('M9 Nord');
@@ -40,7 +48,7 @@ test('settings save keeps password secret', async ({ page }) => {
   await expect(page.getByLabel('Eigene Rufnummer')).toHaveValue('+492214711230');
   expect(await page.content()).not.toContain(secret);
 
-  const [acc] = await sql`select password from sip_account`;
+  const [acc] = await sql`select password from sip_account where workspace_id = (select id from workspace where tenant_domain = ${DOMAIN})`;
   expect(acc.password).not.toContain(secret); // sealed
   expect(await sql`select 1 from audit_log where target like ${'%' + secret + '%'}`).toHaveLength(0);
   expect(ami.actions.some((a) => a.Action === 'Command' && a.Command.includes('reload'))).toBe(true);

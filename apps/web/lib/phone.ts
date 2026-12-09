@@ -75,3 +75,17 @@ export function parseVcards(text: string): ContactInput[] {
 export function findContact<T extends { numbers: { number: string }[] }>(list: T[], e164: string): T | undefined {
   return list.find((c) => c.numbers.some((n) => n.number === e164));
 }
+
+const HOST = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
+const CTRL = /[\x00-\x1f\x7f]/; // would break the Asterisk account file (and with it syncAll for every tenant)
+
+/** Validated, trimmed SIP account fields, or null. Runs before anything is written to the DB. */
+export function checkSipInput(i: { server: string; domain?: string; username: string; password?: string; displayName: string; number: string }) {
+  const [server, domain, username, displayName] = [i.server, i.domain ?? '', i.username, i.displayName].map((v) => String(v ?? '').trim());
+  const number = normalizeNumber(String(i.number ?? ''));
+  const password = String(i.password ?? '');
+  if ([server, domain, username, displayName, password].some((v) => CTRL.test(v))) return null;
+  if (!HOST.test(server.toLowerCase()) || (domain && !HOST.test(domain.toLowerCase()))) return null;
+  if (!username || username.length > 100 || !displayName || displayName.length > 80 || !number) return null;
+  return { server: server.toLowerCase(), domain: domain.toLowerCase() || null, username, displayName, number, password };
+}

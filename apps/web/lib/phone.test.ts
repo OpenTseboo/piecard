@@ -51,3 +51,13 @@ test('find contact', () => {
   assert.equal(findContact(list, '+4922199999')?.name, 'Jürgen');
   assert.equal(findContact(list, '+49000'), undefined);
 });
+
+test('checkSipInput rejects control characters and bad hosts', async () => {
+  const { checkSipInput } = await import('./phone.ts');
+  const ok = { server: 'pbx.easybell.de', domain: '', username: '4711', password: 'pw', displayName: 'Nord', number: '0221 4711 230' };
+  assert.equal(checkSipInput(ok)?.number, '+492214711230');
+  assert.equal(checkSipInput(ok)?.domain, null);
+  for (const bad of [{ username: 'a\nb' }, { displayName: 'a\x01b' }, { password: 'pw\r\n[x]' }, { server: 'a b' }, { domain: 'x\ty' }, { number: 'abc' }]) {
+    assert.equal(checkSipInput({ ...ok, ...bad }), null, JSON.stringify(bad));
+  }
+});

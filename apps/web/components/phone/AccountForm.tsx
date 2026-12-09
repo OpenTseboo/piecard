@@ -54,14 +54,19 @@ export function AccountForm({ account }: { account: SipAccountDto | null }) {
   const easybell = f.provider === 'easybell';
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    saveSipAccount(f).then(() => { set({ password: '' }); toast(t('appearance.saved')); router.refresh(); }, () => toast(t('phone.invalid'), true));
+    saveSipAccount(f).then((r) => {
+      if (r === 'invalid') return toast(t('phone.invalid'), true);
+      set({ password: '' });
+      router.refresh();
+      toast(r === 'sync' ? t('phone.syncFailed') : t('appearance.saved'), r === 'sync');
+    }, () => toast(t('common.saveFailed'), true));
   };
   return (
     <form onSubmit={submit}>
       <Group title={t('phone.account')} footer={
         <>
           <button className="btn primary">{t('common.save')}</button>
-          {account && <button type="button" className="btn" style={{ color: 'var(--danger)' }} onClick={() => confirm(t('phone.confirmDelete')) && deleteSipAccount().then(() => router.refresh())}>{t('phone.delete')}</button>}
+          {account && <button type="button" className="btn" style={{ color: 'var(--danger)' }} onClick={() => confirm(t('phone.confirmDelete')) && deleteSipAccount().then(() => router.refresh(), () => toast(t('common.saveFailed'), true))}>{t('phone.delete')}</button>}
         </>
       }>
         <Row label={t('phone.provider')}>
