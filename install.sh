@@ -7,6 +7,8 @@
 # The first run creates the first tenant and prints the admin's invitation link.
 # Options via environment:
 #   curl -fsSL .../install.sh | PIECARD_DIR=/opt/piecard APP_BASE_URL=https://chat.example.com ADMIN_EMAIL=you@example.com sh
+# Phone (SIP, off by default): asked on first run; PIECARD_PHONE=1 enables it without asking, PIECARD_PHONE=0 skips the question.
+#   EXTERNAL_IP=<public IPv4> overrides the detected address Asterisk announces for RTP.
 set -eu
 
 DIR=${PIECARD_DIR:-$PWD/piecard}
@@ -52,6 +54,26 @@ LIVEKIT_API_SECRET=$(rand)$(rand)
 SMTP_URL=
 MAIL_FROM=PieCard <noreply@$HOST>
 EOF
+  PHONE=${PIECARD_PHONE:-}
+  if [ -z "$PHONE" ] && (: </dev/tty) 2>/dev/null; then
+    printf 'Telefon (SIP) einrichten? [j/N] ' >/dev/tty; read -r ANS </dev/tty || ANS=
+    case "$ANS" in j|J|y|Y) PHONE=1 ;; esac
+  fi
+  if [ "$PHONE" = 1 ]; then
+    # Asterisk sits behind NAT/Docker and must announce the public IP in SDP: detected via ipify, override with EXTERNAL_IP.
+    EXTERNAL_IP=${EXTERNAL_IP:-$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || true)}
+    cat >> .env <<EOF
+COMPOSE_PROFILES=phone
+PHONE_ENABLED=1
+SIP_SECRET=$(rand)$(rand)
+SIP_HOOK_SECRET=$(rand)$(rand)
+AMI_PASSWORD=$(rand)$(rand)
+LIVEKIT_SIP_PASSWORD=$(rand)$(rand)
+EXTERNAL_IP=$EXTERNAL_IP
+EOF
+    echo "→ Phone enabled. Open UDP 10000-10100 (RTP) in the firewall.${EXTERNAL_IP:+ Public IP: $EXTERNAL_IP}"
+    [ -n "$EXTERNAL_IP" ] || echo "  Public IP not detected: set EXTERNAL_IP in .env, then docker compose up -d."
+  fi
   chmod 600 .env
   echo "→ .env created."
 fi
