@@ -26,42 +26,48 @@ export function PhoneCall({ id, remote, name, company, since }: { id: string; re
   const audioBox = useRef<HTMLDivElement>(null);
   const elapsed = useElapsed(since);
   const native = useRef(false);
+  const mutedRef = useRef(false); // mute pressed while still connecting applies on connect
+  const hung = useRef(false);
+  const left = useRef<Room | null>(null); // the room being joined, so hang up can abort it
+  const stored = 'pc.phone.' + id;
 
   useEffect(() => {
     let gone = false;
-    const stored = sessionStorage.getItem('pc.phone.' + id);
-    if (!stored) { setState('failed'); return; }
-    const { url, token } = JSON.parse(stored) as { url: string; token: string };
+    const saved = sessionStorage.getItem(stored);
+    if (!saved) { setState('failed'); return; }
+    const { url, token } = JSON.parse(saved) as { url: string; token: string };
     if (inDesktop() && !isE2EESupported()) {
       native.current = true;
-      desktopOrThrow('call_join', { url: socketUrl(url), token, key: '' }).catch(() => { if (!gone) setState('failed'); });
+      desktopOrThrow('call_join', { url: socketUrl(url), token, key: '' }).catch(() => { if (!(gone || hung.current)) setState('failed'); });
       let since = 0;
       const poll = async () => {
         const r = await desktop('call_state', { since }) as [number, { status: string }] | null;
-        if (gone) return;
-        if (r) { since = r[0]; setState(r[1].status === 'live' ? 'live' : r[1].status === 'ended' ? 'ended' : r[1].status === 'connecting' ? 'connecting' : 'failed'); }
+        if (gone || hung.current) return;
+        if (r) { since = r[0]; if (r[1].status === 'live' && mutedRef.current) desktop('call_mic', { on: false }); setState(r[1].status === 'live' ? 'live' : r[1].status === 'ended' ? 'ended' : r[1].status === 'connecting' ? 'connecting' : 'failed'); }
         setTimeout(poll, 500);
       };
       poll();
       return () => { gone = true; desktop('call_leave'); };
     }
-    const r = new Room();
+    const r = left.current = new Room();
     r.on(RoomEvent.TrackSubscribed, (track) => { if (track.kind === Track.Kind.Audio) audioBox.current?.appendChild(track.attach()); });
     r.on(RoomEvent.TrackUnsubscribed, (track) => { if (track.kind === Track.Kind.Audio) track.detach().forEach((el) => el.remove()); });
-    r.on(RoomEvent.Disconnected, (reason) => { if (!gone) setState(reason === DisconnectReason.CLIENT_INITIATED ? 'ended' : reason === DisconnectReason.ROOM_DELETED ? 'ended' : 'failed'); });
+    r.on(RoomEvent.Disconnected, (reason) => { if (!(gone || hung.current)) setState(reason === DisconnectReason.CLIENT_INITIATED ? 'ended' : reason === DisconnectReason.ROOM_DELETED ? 'ended' : 'failed'); });
     (async () => {
       try {
         await r.connect(socketUrl(url), token);
-        if (gone) return;
+        if (gone || hung.current) return r.disconnect();
         setRoom(r);
         setState('live');
-        await r.localParticipant.setMicrophoneEnabled(true).catch(() => {});
+        await r.localParticipant.setMicrophoneEnabled(!mutedRef.current).catch(() => {});
         const o = await Room.getLocalDevices('audiooutput').catch(() => []);
-        if (!gone) setOutputs(o);
-      } catch { if (!gone) setState('failed'); }
+        if (!(gone || hung.current)) setOutputs(o);
+      } catch { if (!(gone || hung.current)) setState('failed'); }
     })();
     return () => { gone = true; r.disconnect(); };
   }, [id]);
+
+  useEffect(() => { if (state === 'ended' || state === 'failed') sessionStorage.removeItem(stored); }, [state, stored]);
 
   // An outgoing call that fails (no answer, busy) is reported by event.
   useRealtime((e) => { if (e.type === 'phoneCall' && e.call.id === id && e.call.status !== 'ringing' && e.call.status !== 'answered') setState('ended'); });
@@ -69,6 +75,7 @@ export function PhoneCall({ id, remote, name, company, since }: { id: string; re
   const toggleMute = () => {
     const next = !muted;
     setMuted(next);
+    mutedRef.current = next;
     if (native.current) desktop('call_mic', { on: !next }); else room?.localParticipant.setMicrophoneEnabled(!next).catch(() => {});
   };
   const digit = (d: string) => {
@@ -77,8 +84,9 @@ export function PhoneCall({ id, remote, name, company, since }: { id: string; re
   };
   // Incoming: leaving the room ends the call (LiveKit webhook). Outgoing: hangupPhone also ends it for the provider.
   const hangup = async () => {
-    setState('ended');
-    if (native.current) desktop('call_leave'); else await room?.disconnect();
+    setState('ended'); // also aborts a join still in progress: `hung` stops it from flipping back to live
+    hung.current = true;
+    if (native.current) desktop('call_leave'); else await left.current?.disconnect();
     await hangupPhone(id).catch(() => {});
   };
 

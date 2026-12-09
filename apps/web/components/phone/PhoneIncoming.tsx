@@ -40,7 +40,7 @@ export function PhoneIncoming() {
 
   useRealtime((e) => {
     if (e.type === 'phoneRing') {
-      const r = phoneRing(sounds, e.contact, new Date(), { lastRing: lastRing(e.call.remote), inCall: path.startsWith('/phone/call/') });
+      const r = phoneRing(sounds, e.contact, new Date(), { lastRing: lastRing(e.call.remote), inCall: path.startsWith('/phone/call/') || Date.now() - Number(localStorage.getItem('pc.inCall')) < 15_000 });
       setRing({ ...e, ...r }); setMuted(false);
     }
     if (e.type === 'phoneRingStop' && ring?.call.id === e.id) setRing(null);
@@ -57,7 +57,8 @@ export function PhoneIncoming() {
   const answer = async () => {
     const id = ring!.call.id;
     setRing(null);
-    const r = await answerPhone(id).catch(() => 'gone' as const);
+    const r = await answerPhone(id).catch(() => null); // the server marked the call failed
+    if (!r) return toast(t('phone.answerFailed'), true);
     if (r === 'taken') return toast(t('phone.taken'));
     if (r === 'gone') return;
     sessionStorage.setItem('pc.phone.' + id, JSON.stringify(r)); // the call page needs the room token; it cannot be fetched twice
