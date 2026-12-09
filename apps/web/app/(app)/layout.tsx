@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { RealtimeConnection } from '@/components/Realtime';
 import { IncomingCall } from '@/components/call/IncomingCall';
+import { PhoneIncoming } from '@/components/phone/PhoneIncoming';
 import { Sidebar } from '@/components/Sidebar';
 import { DndMenu, OfflineMenu, SoundsProvider, StatusDot, StatusMenu } from '@/components/Sounds';
 import { Avatar, Icon, initials, Logo } from '@/components/ui';
@@ -14,6 +15,7 @@ import { ringtone } from '@/lib/schema';
 import { withDefaults } from '@/lib/sounds';
 import { liveStatus } from '@/lib/status';
 import { logout } from '../auth/actions';
+import { phoneAvailable } from './phone';
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { user: me, workspace: ws } = await requireUser();
@@ -51,6 +53,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </details>
       </nav>
       <IncomingCall />
+      {await phoneAvailable() && <PhoneIncoming />}
       <Sidebar workspaceName={ws.name} me={me.id} items={items} canCreate={me.role !== 'guest'} />
       {children}
     </div>

@@ -660,3 +660,10 @@ table.rules td select { height: 34px; border-radius: 8px; border: 1px solid var(
 .delete-account[open] > summary { margin-bottom: 12px; }
 .notice code { word-break: break-all; }
 .ring-popup { position: fixed; inset: 0; box-sizing: border-box; padding: 20px; display: flex; flex-direction: column; justify-content: space-between; background: var(--content); border: 1px solid var(--border-strong); border-radius: 20px; color: var(--text); }
+/* Phone call: blue accent instead of the green of PieCard calls */
+.incoming.phone .incoming-ring, .ring-popup.phone .incoming-ring { box-shadow: 0 0 0 14px rgba(91,141,239,.14), inset 0 0 0 2px rgba(91,141,239,.5); }
+.phone-badge { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 12px; background: light-dark(#E3ECFB, #1E2A3A); color: light-dark(#2B5BB5, #A9C7F2); font-size: 12px; font-weight: 600; }
+.dialpad { display: grid; grid-template-columns: repeat(3, 64px); gap: 10px; justify-content: center; }
+.dialpad button { height: 52px; border-radius: 26px; border: 0; background: var(--content); color: var(--text); font-size: 20px; font-weight: 600; cursor: pointer; }
+@keyframes ring-pulse-blue { 50% { box-shadow: 0 0 0 20px rgba(91,141,239,.06), inset 0 0 0 2px rgba(91,141,239,.5); } }
+.phone .incoming-ring { animation-name: ring-pulse-blue; }
