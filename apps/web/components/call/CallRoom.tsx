@@ -8,6 +8,7 @@ import {
 } from 'livekit-client';
 import { leaveCall, moderateCall, type joinInfo } from '@/app/(app)/calls';
 import { admitGuest } from '@/app/(app)/guests';
+import { desktop, inDesktop } from '@/lib/desktop';
 import type { ReadState } from '@/lib/chat';
 import type { Kind } from '@/lib/permissions';
 import type { Knock, MessageDto } from '@/lib/redis';
@@ -22,7 +23,7 @@ import { useElapsed } from './CallBanner';
 
 type Info = NonNullable<Awaited<ReturnType<typeof joinInfo>>>;
 type Me = { id: string; name: string; guest?: string | null };
-type State = 'connecting' | 'live' | 'ended' | 'removed' | 'failed' | 'e2ee' | 'full' | 'left';
+type State = 'connecting' | 'live' | 'ended' | 'removed' | 'failed' | 'e2ee' | 'browser' | 'full' | 'left';
 type Float = { key: number; identity: string; emoji: string };
 
 const REACTIONS = ['👍', '👏', '😂', '❤️', '🎉', '😮'];
@@ -71,7 +72,11 @@ export function CallRoom({ info, me, title, kind, video, chat }: {
   };
 
   useEffect(() => {
-    if (!isE2EESupported()) { setState('e2ee'); return; }
+    if (!isE2EESupported()) {
+      // The Linux desktop app (WebKitGTK, built without WebRTC) hands the call to the system browser.
+      if (inDesktop()) { desktop('open_in_browser'); setState('browser'); } else setState('e2ee');
+      return;
+    }
     const keyProvider = keys.current = new ExternalE2EEKeyProvider();
     const worker = new Worker(new URL('livekit-client/e2ee-worker', import.meta.url));
     // Devices picked on the guest page.
@@ -129,7 +134,7 @@ export function CallRoom({ info, me, title, kind, video, chat }: {
   };
 
   if (state !== 'live' || !room) {
-    const msg = { connecting: 'call.connecting', ended: 'call.ended', removed: 'call.removed', failed: 'call.failed', e2ee: 'call.e2eeUnsupported', full: 'call.full', left: 'call.ended', live: 'call.connecting' } as const;
+    const msg = { connecting: 'call.connecting', ended: 'call.ended', removed: 'call.removed', failed: 'call.failed', e2ee: 'call.e2eeUnsupported', browser: 'call.inBrowser', full: 'call.full', left: 'call.ended', live: 'call.connecting' } as const;
     return (
       <main className="call-gone" role={state === 'connecting' ? 'status' : 'alert'}>
         <p>{t(msg[state])}</p>

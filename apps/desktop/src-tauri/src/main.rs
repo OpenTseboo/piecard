@@ -90,6 +90,24 @@ fn overlay(app: AppHandle, webview: Webview, state: tauri::State<Strokes>, strok
     Ok(())
 }
 
+/// The Linux webview (WebKitGTK as Debian/Ubuntu build it) has no WebRTC: the call page asks to continue in the
+/// system browser. Opens only the asking page's own http(s) URL, never one the page passes in.
+#[tauri::command]
+fn open_in_browser(webview: Webview) -> tauri::Result<()> {
+    let url = webview.url()?;
+    if !matches!(url.scheme(), "https" | "http") {
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    let opener = "xdg-open";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(windows)]
+    let opener = "explorer";
+    std::process::Command::new(opener).arg(url.as_str()).spawn()?;
+    Ok(())
+}
+
 /// Polled by the overlay page. ponytail: polling at 20 Hz; push via events if it ever shows up in profiles.
 #[tauri::command]
 fn overlay_strokes(state: tauri::State<Strokes>, since: u64) -> Option<(u64, serde_json::Value)> {
@@ -122,7 +140,7 @@ fn main() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Strokes::default())
-        .invoke_handler(tauri::generate_handler![overlay, overlay_strokes])
+        .invoke_handler(tauri::generate_handler![overlay, overlay_strokes, open_in_browser])
         .menu(|app| {
             let switch = MenuItem::with_id(app, "workspaces", "Workspaces …", true, Some("CmdOrCtrl+Shift+O"))?;
             let update = MenuItem::with_id(app, "update", "Nach Updates suchen", true, None::<&str>)?;

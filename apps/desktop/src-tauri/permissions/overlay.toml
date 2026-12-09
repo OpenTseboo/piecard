@@ -2,3 +2,8 @@
 identifier = "allow-overlay"
 description = "Show, update and close the transparent drawing overlay over the shared screen."
 commands.allow = ["overlay", "overlay_strokes"]
+
+[[permission]]
+identifier = "allow-open-in-browser"
+description = "Continue the current page (a call) in the system browser."
+commands.allow = ["open_in_browser"]
