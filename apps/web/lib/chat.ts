@@ -158,7 +158,7 @@ export type ReadState = Awaited<ReturnType<typeof readStates>>[number];
 
 // My reminders, oldest first, only for messages I still see (member, not deleted, after my history floor).
 export async function listReminders(tx: Tx, me: string) {
-  const rows = await tx.select({ messageId: reminder.messageId, at: reminder.at, conversationId: message.conversationId, text: message.body,
+  const rows = await tx.select({ messageId: message.id, at: reminder.at, conversationId: message.conversationId, text: message.body,
     threadRootId: message.threadRootId, alsoInChannel: message.alsoInChannel, authorId: message.authorId, author: user.name })
     .from(reminder).innerJoin(message, eq(message.id, reminder.messageId)).innerJoin(user, eq(user.id, message.authorId))
     .innerJoin(participant, and(eq(participant.conversationId, message.conversationId), eq(participant.userId, me), gt(message.id, participant.historyFrom)))

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { type AnyPgColumn, bigint, boolean, index, integer, jsonb, pgPolicy, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { type AnyPgColumn, bigint, boolean, check, index, integer, jsonb, pgPolicy, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import type { Sounds } from './sounds.ts';
 
 // Every content table carries workspace_id and this policy. The app connects as piecard_app
@@ -17,6 +17,7 @@ export const workspace = pgTable('workspace', {
   guestPolicy: jsonb().notNull().default({ guests_see_history: true }),
   retention: jsonb().notNull().default({}),
   transcripts: boolean().notNull().default(true), // voice message transcripts (Whisper), switchable per workspace
+  phone: boolean().notNull().default(true), // SIP telephony, switchable per workspace
   createdAt: ts().notNull().defaultNow(),
 });
 
@@ -43,6 +44,7 @@ export const user = pgTable('user', {
   avatarKey: text(), // profile picture in the upload dir (<workspace>/<uuid>), 256 px square; new key per upload
   statusText: text(), // "Im Urlaub", shown to members (not guests) until statusUntil (null: until cleared)
   statusUntil: ts(),
+  phoneSeenAt: ts(), // missed-call badge counts phone_call rows after this
   createdAt: ts().notNull().defaultNow(),
 }, (t) => [unique().on(t.workspaceId, t.email), tenant()]);
 
@@ -186,13 +188,68 @@ export const ringtone = pgTable('ringtone', {
   createdAt: ts().notNull().defaultNow(),
 }, (t) => [index().on(t.userId), tenant()]);
 
-// "Remind me later" on a message: private to the user, one per message. Due when at <= now; done = row deleted.
+// "Remind me later" on a message or a declined phone call (exactly one of both): private to the user, one per target.
+// Due when at <= now; done = row deleted.
 // ponytail: fires in the user's open clients (timer per reminder), no server job; push comes with the mobile apps.
 export const reminder = pgTable('reminder', {
   id: uuid().primaryKey().defaultRandom(),
   workspaceId: workspaceId(),
   userId: uuid().notNull().references(() => user.id, { onDelete: 'cascade' }),
-  messageId: bigint({ mode: 'number' }).notNull().references(() => message.id, { onDelete: 'cascade' }),
+  messageId: bigint({ mode: 'number' }).references(() => message.id, { onDelete: 'cascade' }),
+  phoneCallId: uuid().references((): AnyPgColumn => phoneCall.id, { onDelete: 'cascade' }),
   at: ts().notNull(),
   createdAt: ts().notNull().defaultNow(),
-}, (t) => [unique().on(t.userId, t.messageId), tenant()]);
+}, (t) => [
+  unique().on(t.userId, t.messageId), unique().on(t.userId, t.phoneCallId),
+  check('reminder_one_target', sql`num_nonnulls(${t.messageId}, ${t.phoneCallId}) = 1`), tenant(),
+]);
+
+// One SIP account per user (easybell or any provider). The password is sealed (lib/sip.ts) and in plain text only in
+// the Asterisk account file. Asterisk registers it; web never talks SIP itself.
+export const sipAccount = pgTable('sip_account', {
+  id: uuid().primaryKey().defaultRandom(),
+  workspaceId: workspaceId(),
+  userId: uuid().notNull().unique().references(() => user.id, { onDelete: 'cascade' }),
+  provider: text({ enum: ['easybell', 'custom'] }).notNull(),
+  server: text().notNull(),
+  username: text().notNull(),
+  password: text().notNull(), // sealPassword()
+  displayName: text().notNull(),
+  number: text().notNull(), // E.164
+  transport: text({ enum: ['tls', 'udp', 'tcp'] }).notNull().default('tls'),
+  clir: boolean().notNull().default(false), // suppress own number on outgoing calls
+  allowPremium: boolean().notNull().default(false), // premium-rate destinations are blocked unless set
+  createdAt: ts().notNull().defaultNow(),
+}, () => [tenant()]);
+
+// Private phone book of a user. numbers: E.164, searched by the GIN index (numbers @> '[{"number":"+49..."}]').
+export const phoneContact = pgTable('phone_contact', {
+  id: uuid().primaryKey().defaultRandom(),
+  workspaceId: workspaceId(),
+  userId: uuid().notNull().references(() => user.id, { onDelete: 'cascade' }),
+  name: text().notNull(),
+  company: text(),
+  role: text(),
+  email: text(),
+  note: text(),
+  tone: text(), // ringtone id; null: the user's phone tone
+  ringThrough: boolean().notNull().default(false), // rings even during "do not disturb"
+  numbers: jsonb().$type<{ number: string; label: string }[]>().notNull().default([]),
+  createdAt: ts().notNull().defaultNow(),
+}, (t) => [index().on(t.userId), index('phone_contact_numbers').using('gin', t.numbers), tenant()]);
+
+// Phone call history. LiveKit room "<workspaceId>.<id>" (no E2EE: the call leaves PieCard anyway).
+// channel: Asterisk channel of an incoming call while it rings (for Redirect/Hangup via AMI).
+export const phoneCall = pgTable('phone_call', {
+  id: uuid().primaryKey().defaultRandom(),
+  workspaceId: workspaceId(),
+  userId: uuid().notNull().references(() => user.id, { onDelete: 'cascade' }),
+  direction: text({ enum: ['in', 'out'] }).notNull(),
+  remote: text().notNull(), // E.164 or as sent by the provider
+  contactId: uuid().references(() => phoneContact.id, { onDelete: 'set null' }),
+  status: text({ enum: ['ringing', 'answered', 'missed', 'declined', 'failed', 'ended'] }).notNull(),
+  channel: text(),
+  startedAt: ts().notNull().defaultNow(),
+  answeredAt: ts(),
+  endedAt: ts(),
+}, (t) => [index().on(t.userId, t.startedAt.desc()), tenant()]);
