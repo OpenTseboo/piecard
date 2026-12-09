@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "remote",
-  "description": "Tenant pages (any PieCard server) may only drive the drawing overlay and hand a call to the system browser.",
+  "description": "Tenant pages (any PieCard server) may only drive the drawing overlay and the native call (Linux).",
   "windows": ["main", "overlay"],
   "remote": { "urls": ["https://*", "http://localhost:*", "http://127.0.0.1:*"] },
-  "permissions": ["allow-overlay", "allow-open-in-browser"]
+  "permissions": ["allow-overlay", "allow-native-call"]
 }

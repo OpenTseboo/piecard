@@ -2,6 +2,8 @@
 // The local page (src/index.html) picks the server; everything else is the web client.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod call;
+
 use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager, Url, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -90,24 +92,6 @@ fn overlay(app: AppHandle, webview: Webview, state: tauri::State<Strokes>, strok
     Ok(())
 }
 
-/// The Linux webview (WebKitGTK as Debian/Ubuntu build it) has no WebRTC: the call page asks to continue in the
-/// system browser. Opens only the asking page's own http(s) URL, never one the page passes in.
-#[tauri::command]
-fn open_in_browser(webview: Webview) -> tauri::Result<()> {
-    let url = webview.url()?;
-    if !matches!(url.scheme(), "https" | "http") {
-        return Ok(());
-    }
-    #[cfg(target_os = "linux")]
-    let opener = "xdg-open";
-    #[cfg(target_os = "macos")]
-    let opener = "open";
-    #[cfg(windows)]
-    let opener = "explorer";
-    std::process::Command::new(opener).arg(url.as_str()).spawn()?;
-    Ok(())
-}
-
 /// Appends PieCard/<version> to the engine's user agent, so the device list shows the app, not "Safari" or "Edge".
 /// macOS: tauri.macos.conf.json (WKWebView has no getter for its default).
 fn user_agent(w: &WebviewWindow) -> tauri::Result<()> {
@@ -166,7 +150,11 @@ fn main() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Strokes::default())
-        .invoke_handler(tauri::generate_handler![overlay, overlay_strokes, open_in_browser])
+        .manage(call::Calls::default())
+        .invoke_handler(tauri::generate_handler![
+            overlay, overlay_strokes,
+            call::call_join, call::call_state, call::call_mic, call::call_attrs, call::call_key, call::call_leave
+        ])
         .menu(|app| {
             let switch = MenuItem::with_id(app, "workspaces", "Workspaces …", true, Some("CmdOrCtrl+Shift+O"))?;
             let update = MenuItem::with_id(app, "update", "Nach Updates suchen", true, None::<&str>)?;

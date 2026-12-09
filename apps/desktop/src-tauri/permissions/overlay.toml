@@ -4,6 +4,6 @@ description = "Show, update and close the transparent drawing overlay over the s
 commands.allow = ["overlay", "overlay_strokes"]
 
 [[permission]]
-identifier = "allow-open-in-browser"
-description = "Continue the current page (a call) in the system browser."
-commands.allow = ["open_in_browser"]
+identifier = "allow-native-call"
+description = "Join a call with the app's own WebRTC (Linux, where the webview has none): microphone, speaker, end-to-end key."
+commands.allow = ["call_join", "call_state", "call_mic", "call_attrs", "call_key", "call_leave"]

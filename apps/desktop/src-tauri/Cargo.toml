@@ -17,6 +17,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "2.0" # same as wry's: user agent
+livekit = { version = "0.13", features = ["rustls-tls-native-roots"] } # native calls, see src/call.rs
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.38" # same as wry's: user agent

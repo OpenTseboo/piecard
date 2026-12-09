@@ -115,3 +115,47 @@ test('decline with message, LIVE badge and banner, join from the banner', async 
   await expect(arvid).toHaveURL(/\/c\//);
   await expect(arvid.locator('.call-banner')).toBeHidden({ timeout: 10_000 });
 });
+
+test('Linux desktop app: the app joins the call natively, the page draws people and controls', async ({ browser }) => {
+  const arvid = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  const lena = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  // The desktop app's WebKitGTK: no WebRTC E2EE, but the Tauri bridge with the native call (src-tauri/src/call.rs).
+  await lena.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>;
+    delete w.RTCRtpScriptTransform;
+    delete (RTCRtpSender.prototype as unknown as Record<string, unknown>).createEncodedStreams;
+    const calls: [string, unknown][] = (w.__calls = []);
+    let mic = true;
+    w.__TAURI_INTERNALS__ = {
+      invoke: async (cmd: string, args: { on?: boolean }) => {
+        calls.push([cmd, args]);
+        if (cmd === 'call_mic') mic = !!args.on;
+        if (cmd !== 'call_state') return null;
+        return [calls.length, { status: 'live', people: [
+          { identity: 'me', name: 'Lena Hoffmann', attributes: {}, speaking: false, mic },
+          { identity: 'x', name: 'Arvid H.', attributes: { hand: '1' }, speaking: true, mic: true },
+        ] }];
+      },
+    };
+  });
+  await login(sql, arvid, 'arvid@m3.example');
+  await login(sql, lena, 'lena@m3.example');
+  await arvid.goto('/new');
+  await arvid.getByLabel(/Lena Hoffmann/).check();
+  await arvid.getByRole('button', { name: 'Starten' }).click();
+  await arvid.getByRole('button', { name: 'Audio-Call starten' }).click();
+  await lena.getByRole('alertdialog', { name: 'Eingehender Anruf' }).getByRole('button', { name: 'Annehmen' }).click();
+  await expect(lena).toHaveURL(/\/call\//);
+
+  await expect(lena.locator('.tile.speaking', { hasText: 'Arvid H.' })).toBeVisible();
+  await expect(lena.getByRole('img', { name: 'Hand gehoben' })).toBeVisible();
+  const join = await lena.evaluate(() => (window as unknown as { __calls: [string, { key?: string; token?: string }][] }).__calls.find((c) => c[0] === 'call_join')?.[1]);
+  expect(join?.key).toBeTruthy();
+  expect(join?.token).toBeTruthy();
+  await lena.getByRole('button', { name: 'Mikrofon' }).click();
+  await expect(lena.locator('.tile', { hasText: 'Lena Hoffmann' }).getByLabel('stumm')).toBeVisible();
+  await lena.getByRole('button', { name: 'Verlassen' }).click();
+  await expect(lena).not.toHaveURL(/\/call\//);
+  expect(await lena.evaluate(() => (window as unknown as { __calls: [string][] }).__calls.some((c) => c[0] === 'call_leave'))).toBe(true);
+  await arvid.getByRole('button', { name: 'Verlassen' }).click();
+});
