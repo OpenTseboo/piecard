@@ -12,3 +12,8 @@ commands.allow = ["call_join", "call_state", "call_data", "call_send", "call_fra
 identifier = "allow-ring"
 description = "Show the incoming-call popup in the screen corner while the app is in the background, and take its buttons."
 commands.allow = ["ring", "ring_answer"]
+
+[[permission]]
+identifier = "allow-call-window"
+description = "Open, focus and close the separate call window."
+commands.allow = ["call_window"]

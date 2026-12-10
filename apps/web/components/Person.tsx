@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { openCall } from '@/lib/desktop';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { openDm, personCard, type PersonCardDto } from '@/app/(app)/actions';
 import { startCall } from '@/app/(app)/calls';
@@ -91,7 +92,8 @@ export function PersonPopover() {
     setBusy(true);
     try {
       const dm = card!.dm ?? await openDm(card!.id);
-      router.push(`/call/${await startCall(dm, { video: false })}?video=0`);
+      openCall(`/call/${await startCall(dm, { video: false })}?video=0`, (p) => router.push(p));
+      setBusy(false);
     } catch { toast(t('person.callFailed'), true); setBusy(false); }
   }
   async function write() {

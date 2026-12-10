@@ -7,8 +7,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { leaveCall, moderateCall, type joinInfo } from '@/app/(app)/calls';
+import { releaseAfterCall } from '@/app/(app)/later';
 import { admitGuest } from '@/app/(app)/guests';
-import { desktop, desktopOrThrow } from '@/lib/desktop';
+import { closeCall, desktop, desktopOrThrow } from '@/lib/desktop';
 import type { ReadState } from '@/lib/chat';
 import type { Kind } from '@/lib/permissions';
 import type { Knock, MessageDto } from '@/lib/redis';
@@ -134,7 +135,7 @@ export function NativeCall({ info, me, title, kind, chat }: {
         {snap.status !== 'connecting' && (
           <div className="row" style={{ gap: 8 }}>
             {msg === 'call.failed' && <button className="btn" onClick={() => location.reload()}>{t('call.rejoin')}</button>}
-            <Link className="btn primary" href={exit}>{t('call.toChat')}</Link>
+            <Link className="btn primary" href={exit} onClick={() => desktop('call_window')}>{t('call.toChat')}</Link>
           </div>
         )}
       </main>
@@ -148,7 +149,7 @@ export function NativeCall({ info, me, title, kind, chat }: {
   const mode = view ?? (sharer ? 'presentation' : 'gallery');
   const draw = drawing && !!sharer;
   const ringing = people.length === 1 && (kind === 'dm' || kind === 'group_dm') && Date.now() - new Date(info.startedAt).getTime() < 45_000;
-  const leave = async () => { await desktop('call_leave'); await leaveCall(info.callId).catch(() => {}); router.push(exit); };
+  const leave = async () => { await desktop('call_leave'); await leaveCall(info.callId).catch(() => {}); await releaseAfterCall().catch(() => {}); closeCall(exit, (p) => router.push(p)); };
   const answer = (id: string, yes: boolean) => {
     setKnocks((l) => l.filter((k) => k.id !== id));
     admitGuest(info.callId, id, yes).catch(() => {});
@@ -181,7 +182,7 @@ export function NativeCall({ info, me, title, kind, chat }: {
   return (
     <div className="call">
       <header className="call-head">
-        <Link href={exit} onClick={() => { desktop('call_leave'); leaveCall(info.callId).catch(() => {}); }} className="icon-btn raised" aria-label={t('call.back')}><Icon name="back" /></Link>
+        <Link href={exit} onClick={(e) => { e.preventDefault(); leave(); }} className="icon-btn raised" aria-label={t('call.back')}><Icon name="back" /></Link>
         <div className="grow" style={{ minWidth: 220 }}>
           <h1>{title}</h1>
           <div className="muted" style={{ fontSize: 13 }}>

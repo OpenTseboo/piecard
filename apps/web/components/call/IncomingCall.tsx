@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { pickTone, shouldRing } from '@/lib/sounds';
 import { declineCall } from '@/app/(app)/calls';
 import type { RtEvent } from '@/lib/redis';
-import { desktop, inDesktop } from '@/lib/desktop';
+import { desktop, inDesktop, openCall } from '@/lib/desktop';
 import { useT } from '../I18n';
 import { useRealtime } from '../Realtime';
 import { notify, toneName, useSounds } from '../Sounds';
@@ -51,7 +51,7 @@ export function IncomingCall() {
     const timer = setTimeout(() => setRing(null), Math.max(0, left));
     return () => clearTimeout(timer);
   }, [ring]);
-  const answer = (video: boolean) => { setRing(null); router.push(`/call/${ring!.call.id}?video=${video ? 1 : 0}`); };
+  const answer = (video: boolean) => { setRing(null); openCall(`/call/${ring!.call.id}?video=${video ? 1 : 0}`, (p) => router.push(p)); };
   const decline = (text?: string) => { setRing(null); declineCall(ring!.call.id, text).catch(() => {}); };
   // Desktop app: while it is in the background, a small popup on top in the screen corner (apps/desktop, /ring).
   const act = useRef({ answer, decline }); act.current = { answer, decline };

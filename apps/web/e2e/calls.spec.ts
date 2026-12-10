@@ -138,7 +138,9 @@ test('Linux desktop app: the app joins the call natively, the page draws people 
       return out.buffer;
     };
     w.__TAURI_INTERNALS__ = {
-      invoke: async (cmd: string, args: { on?: boolean }) => {
+      invoke: async (cmd: string, args: { on?: boolean; path?: string }) => {
+        // The call window: here the same page, so the test can follow it.
+        if (cmd === 'call_window' && args.path) { sessionStorage.setItem('callWindow', args.path); location.assign(args.path); return null; }
         if (cmd !== 'call_data' && cmd !== 'call_frame' && cmd !== 'call_state') calls.push([cmd, args]);
         if (cmd === 'call_mic') mic = !!args.on;
         if (cmd === 'call_share') screen = args.on ? 'TR_screen' : null;
@@ -164,6 +166,7 @@ test('Linux desktop app: the app joins the call natively, the page draws people 
   await arvid.getByRole('button', { name: 'Audio-Call starten' }).click();
   await lena.getByRole('alertdialog', { name: 'Eingehender Anruf' }).getByRole('button', { name: 'Annehmen' }).click();
   await expect(lena).toHaveURL(/\/call\//);
+  expect(await lena.evaluate(() => sessionStorage.getItem('callWindow'))).toMatch(/^\/call\/.+\?video=1$/);
 
   await expect(lena.locator('.tile.speaking', { hasText: 'Arvid H.' })).toBeVisible();
   await expect(lena.getByRole('img', { name: 'Hand gehoben' })).toBeVisible();
@@ -197,6 +200,7 @@ test('Linux desktop app: the app joins the call natively, the page draws people 
   await lena.getByRole('button', { name: 'Verlassen' }).click();
   await expect(lena).not.toHaveURL(/\/call\//);
   expect(await lena.evaluate(() => (window as unknown as { __calls: [string][] }).__calls.some((c) => c[0] === 'call_leave'))).toBe(true);
+  // (the real app closes the call window here; the mock keeps the page, which goes back to the chat)
   await arvid.getByRole('button', { name: 'Verlassen' }).click();
 });
 

@@ -153,6 +153,41 @@ fn ring(app: AppHandle, webview: Webview, query: Option<String>) -> tauri::Resul
     }
 }
 
+/// Calls get their own window, so the chats stay usable in the main window. Async: building a window in a sync command can deadlock on Windows.
+/// path = "/call/<id>?…" opens or reuses it;
+/// None closes it, if the caller is the call window (leaving a call that runs in the main window changes nothing).
+#[tauri::command]
+async fn call_window(app: AppHandle, webview: Webview, path: Option<String>) -> tauri::Result<()> {
+    let Some(path) = path else {
+        if webview.window().label() == "call" {
+            webview.window().close()?;
+        }
+        return Ok(());
+    };
+    let mut url = webview.url()?;
+    let (p, q) = path.split_once('?').unwrap_or((&path, ""));
+    if !p.starts_with("/call/") {
+        return Ok(());
+    }
+    url.set_path(p);
+    url.set_query(Some(q).filter(|q| !q.is_empty()));
+    url.set_fragment(None);
+    if let Some(w) = app.get_webview_window("call") {
+        if w.url()?.path() != p {
+            w.navigate(url)?;
+        }
+        let _ = w.unminimize();
+        return w.set_focus();
+    }
+    let w = tauri::WebviewWindowBuilder::new(&app, "call", tauri::WebviewUrl::External(url))
+        .additional_browser_args(BROWSER_ARGS)
+        .title("PieCard – Call")
+        .inner_size(1100.0, 760.0)
+        .min_inner_size(480.0, 360.0)
+        .build()?;
+    user_agent(&w)
+}
+
 /// A button in the ring popup (Windows/macOS; Linux reads it from the popup process).
 #[tauri::command]
 fn ring_answer(app: AppHandle, action: String) {
@@ -246,7 +281,7 @@ fn main() {
         .manage(Strokes::default())
         .manage(call::Calls::default())
         .invoke_handler(tauri::generate_handler![
-            overlay, overlay_strokes, ring, ring_answer,
+            overlay, overlay_strokes, ring, ring_answer, call_window,
             call::call_join, call::call_state, call::call_data, call::call_send, call::call_frame, call::call_share, call::call_mic, call::call_attrs, call::call_dtmf, call::call_key, call::call_leave
         ])
         .menu(|app| {
@@ -260,6 +295,12 @@ fn main() {
                     &PredefinedMenuItem::select_all(app, None)?,
                 ])?,
             ])
+        })
+        .on_window_event(|w, e| {
+            // Closing the call window leaves the call: the native call (Linux) lives in the app, not in the page.
+            if w.label() == "call" && matches!(e, tauri::WindowEvent::Destroyed) {
+                tauri::async_runtime::spawn(call::call_leave(w.app_handle().clone()));
+            }
         })
         .on_menu_event(|app, e| {
             if e.id() == "update" {

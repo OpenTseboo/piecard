@@ -8,3 +8,10 @@ export const inDesktop = () => !!internals();
 export const desktopOrThrow = (cmd: string, args?: Record<string, unknown>) => internals()?.invoke(cmd, args) ?? Promise.reject(new Error('no desktop app'));
 export const desktop = (cmd: string, args?: Record<string, unknown>) => internals()?.invoke(cmd, args).catch(() => null) ?? Promise.resolve(null);
 export const callDtmf = (code: number, digit: string) => desktop('call_dtmf', { code, digit });
+// Desktop app: a call opens in its own window, so the chats stay usable. Older apps without call_window: this window.
+export const openCall = (path: string, push: (p: string) => void) => {
+  if (!inDesktop()) return push(path);
+  desktopOrThrow('call_window', { path }).catch(() => push(path));
+};
+// Leaving: the call window closes; anywhere else (browser, call in the main window) go to the chat.
+export const closeCall = async (exit: string, push: (p: string) => void) => { await desktop('call_window'); push(exit); };

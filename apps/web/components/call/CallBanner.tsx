@@ -1,5 +1,6 @@
 'use client';
 import { useRouter } from 'next/navigation';
+import { inDesktop, openCall } from '@/lib/desktop';
 import { useEffect, useState } from 'react';
 import { startCall } from '@/app/(app)/calls';
 import type { CallDto } from '@/lib/calls';
@@ -37,8 +38,8 @@ export function CallButtons({ conversationId, ringable }: { conversationId: stri
   const [busy, setBusy] = useState(false);
   const go = async (video: boolean) => {
     setBusy(true);
-    try { router.push(`/call/${await startCall(conversationId, { video, ringAll })}?video=${video ? 1 : 0}`); }
-    catch { setBusy(false); }
+    try { openCall(`/call/${await startCall(conversationId, { video, ringAll })}?video=${video ? 1 : 0}`, (p) => router.push(p)); }
+    finally { setBusy(false); }
   };
   return (
     <div className="row" style={{ gap: 8 }}>
@@ -63,7 +64,7 @@ export function CallBanner({ conversationId, initial, me }: { conversationId: st
         <div style={{ fontWeight: 600 }}>{t('call.running')} · {elapsed}</div>
         {c.participants.length > 0 && <div className="call-banner-sub">{c.participants.map((p) => p.name).join(', ')}</div>}
       </div>
-      {!inCall && <a href={`/call/${c.id}?video=0`} className="btn-live"><Icon name="phone" />{t('call.join')}</a>}
+      {!inCall && <a href={`/call/${c.id}?video=0`} className="btn-live" onClick={(e) => { if (inDesktop()) { e.preventDefault(); openCall(`/call/${c.id}?video=0`, (p) => location.assign(p)); } }}><Icon name="phone" />{t('call.join')}</a>}
     </div>
   );
 }
