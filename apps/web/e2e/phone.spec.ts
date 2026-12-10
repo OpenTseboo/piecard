@@ -236,3 +236,37 @@ test('import linphone vcf', async ({ page }) => {
   await expect(popup(page)).toContainText('Kerstin Brandt');
   await post(page, '/api/sip/ended', { chan, cause: '16' });
 });
+
+test('contacts open without a selection on mobile', async ({ page }) => {
+  await arvidWithAccount(page);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('/phone/contacts');
+  await expect(page.getByRole('region', { name: 'Kontaktliste' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2 })).toHaveCount(0);
+});
+
+test('detail edits do not overwrite each other', async ({ page }) => {
+  await arvidWithAccount(page);
+  await page.goto('/phone/contacts');
+  await page.getByRole('link', { name: /Bernd Kaiser/ }).click();
+  await page.getByLabel('Notiz').fill('Rückruf Freitag');
+  await page.getByRole('switch', { name: /Immer durchklingeln/ }).click(); // blur saves the note, then the switch
+  await expect.poll(async () => (await sql`select note, ring_through from phone_contact where name = 'Bernd Kaiser'`)[0]).toEqual({ note: 'Rückruf Freitag', ring_through: true });
+  await sql`update phone_contact set ring_through = false, note = null where name = 'Bernd Kaiser'`;
+});
+
+test('save an unknown number as contact', async ({ page }) => {
+  await arvidWithAccount(page);
+  await sql`delete from phone_contact where name = 'Rita Neu'`;
+  await sql`delete from phone_call where remote = '+4930123456'`;
+  await sql`insert into phone_call (workspace_id, user_id, direction, remote, status, ended_at)
+    select workspace_id, id, 'in', '+4930123456', 'missed', now() from "user" where email = 'arvid@m9.example'`;
+  await page.goto('/phone');
+  const list = page.getByRole('list', { name: 'Anrufverlauf' });
+  await list.getByRole('listitem').filter({ hasText: '+4930123456' }).getByRole('button', { name: 'Als Kontakt speichern' }).click();
+  await expect(page.getByLabel('Nummer', { exact: true })).toHaveValue('+4930123456');
+  await page.getByLabel('Name', { exact: true }).fill('Rita Neu');
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(list.getByText('Rita Neu').first()).toBeVisible();
+  await expect(list.getByText('+4930123456')).toHaveCount(0);
+});

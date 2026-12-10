@@ -123,3 +123,10 @@ export function planImport(existing: StoredContact[], parsed: ContactInput[]): {
   }
   return { rows: work.filter((w) => w.dirty).map((w) => w.c), added, merged, skipped };
 }
+
+/** Contact search by number: national input ("0221 47") is mapped like normalizeNumber does, bare digits match anywhere. */
+export function searchNumber(numbers: { number: string }[], q: string): boolean {
+  const e = e164Of(q, '49');
+  const d = e ? e.slice(1) : q.replace(/\D/g, '');
+  return d.length > 1 && numbers.some((n) => n.number.includes(d));
+}

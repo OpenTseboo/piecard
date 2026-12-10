@@ -1,5 +1,5 @@
 'use server';
-import { and, desc, eq, gt, lt } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lt, ne } from 'drizzle-orm';
 import { requireUser } from '@/lib/auth';
 import { withTenant } from '@/lib/db';
 import { audit } from '@/lib/guests';
@@ -159,7 +159,7 @@ export async function listContacts(): Promise<PhoneContactDto[]> {
   const { user: me, workspace: ws } = await allowed();
   const [rows, members] = await withTenant(ws.id, async (tx) => [
     await tx.select().from(phoneContact).where(eq(phoneContact.userId, me.id)),
-    await tx.select({ email: user.email }).from(user).where(eq(user.status, 'active')),
+    await tx.select({ email: user.email }).from(user).where(and(eq(user.status, 'active'), ne(user.role, 'guest'))),
   ] as const);
   const emails = new Set(members.map((m) => m.email.toLowerCase()));
   return rows.map(({ workspaceId: _w, userId: _u, createdAt: _c, ...c }) => ({ ...c, inPieCard: !!c.email && emails.has(c.email.trim().toLowerCase()) }))
@@ -177,10 +177,31 @@ export async function saveContact(id: string | null, c: ContactSave): Promise<st
     const tones = (await tx.select({ id: ringtone.id }).from(ringtone).where(eq(ringtone.userId, me.id))).map((r) => r.id);
     const v = { name, company: text(c.company), role: text(c.role), email: text(c.email), note: String(c.note ?? '').trim().slice(0, 5000) || null,
       tone: c.tone && ((BUILTIN as readonly string[]).includes(c.tone) || tones.includes(c.tone)) ? c.tone : null, ringThrough: !!c.ringThrough, numbers };
-    if (!id) return (await tx.insert(phoneContact).values({ workspaceId: ws.id, userId: me.id, ...v }).returning({ id: phoneContact.id }))[0].id;
-    const [r] = await tx.update(phoneContact).set(v).where(and(eq(phoneContact.id, id), eq(phoneContact.userId, me.id))).returning({ id: phoneContact.id });
-    if (!r) throw new Error('forbidden');
-    return r.id;
+    let cid: string;
+    if (!id) cid = (await tx.insert(phoneContact).values({ workspaceId: ws.id, userId: me.id, ...v }).returning({ id: phoneContact.id }))[0].id;
+    else {
+      const [r] = await tx.update(phoneContact).set(v).where(and(eq(phoneContact.id, id), eq(phoneContact.userId, me.id))).returning({ id: phoneContact.id });
+      if (!r) throw new Error('forbidden');
+      cid = r.id;
+    }
+    // earlier calls from these numbers now show the contact
+    await tx.update(phoneCall).set({ contactId: cid }).where(and(eq(phoneCall.userId, me.id), isNull(phoneCall.contactId), inArray(phoneCall.remote, numbers.map((n) => n.number))));
+    return cid;
+  });
+}
+
+// Detail edits send only the changed field, so quick successive edits cannot overwrite each other.
+export async function patchContact(id: string, p: { tone?: string | null; ringThrough?: boolean; note?: string }): Promise<void> {
+  const { user: me, workspace: ws } = await allowed();
+  await withTenant(ws.id, async (tx) => {
+    const v: Partial<typeof phoneContact.$inferInsert> = {};
+    if (p.ringThrough !== undefined) v.ringThrough = !!p.ringThrough;
+    if (p.note !== undefined) v.note = String(p.note).trim().slice(0, 5000) || null;
+    if (p.tone !== undefined) {
+      const tones = (await tx.select({ id: ringtone.id }).from(ringtone).where(eq(ringtone.userId, me.id))).map((r) => r.id);
+      v.tone = p.tone && ((BUILTIN as readonly string[]).includes(p.tone) || tones.includes(p.tone)) ? p.tone : null;
+    }
+    if (Object.keys(v).length) await tx.update(phoneContact).set(v).where(and(eq(phoneContact.id, id), eq(phoneContact.userId, me.id)));
   });
 }
 

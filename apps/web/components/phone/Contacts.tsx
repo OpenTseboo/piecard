@@ -1,10 +1,10 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
-import { deleteContact, importVcards, saveContact, type PhoneContactDto } from '@/app/(app)/phone';
+import { useEffect, useState } from 'react';
+import { deleteContact, importVcards, patchContact, type PhoneContactDto } from '@/app/(app)/phone';
 import { BUILTIN } from '@/lib/sounds';
-import { formatNumber } from '@/lib/phone';
+import { formatNumber, searchNumber } from '@/lib/phone';
 import { useT } from '../I18n';
 import { toneName } from '../Sounds';
 import { Avatar, Icon } from '../ui';
@@ -20,16 +20,19 @@ export function Contacts({ initial, tones, phoneTone }: { initial: PhoneContactD
   const router = useRouter();
   const { call, error } = useDial();
   const [q, setQ] = useState('');
-  const [sel, setSel] = useState<string | null>(initial[0]?.id ?? null);
+  const [sel, setSel] = useState<string | null>(null); // wide screens preselect the first contact (effect), narrow ones start on the list
+  useEffect(() => { if (matchMedia('(min-width: 701px)').matches) setSel((s) => s ?? initial[0]?.id ?? null); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [noteKey, setNoteKey] = useState(0);
   const [form, setForm] = useState<ContactDraft | null>(null);
   const [msg, setMsg] = useState('');
 
-  const digits = q.replace(/\D/g, '');
-  const list = initial.filter((c) => !q.trim() || [c.name, c.company ?? ''].some((x) => x.toLowerCase().includes(q.trim().toLowerCase())) || (digits.length > 1 && c.numbers.some((n) => n.number.includes(digits))));
+  const list = initial.filter((c) => !q.trim() || [c.name, c.company ?? ''].some((x) => x.toLowerCase().includes(q.trim().toLowerCase())) || searchNumber(c.numbers, q));
   const cur = initial.find((c) => c.id === sel);
 
-  const patch = async (c: PhoneContactDto, p: Partial<PhoneContactDto>) => { const m = { ...c, ...p };
-    await saveContact(c.id, { ...m, company: m.company ?? '', role: m.role ?? '', email: m.email ?? '', note: m.note ?? '' }); router.refresh(); };
+  const patch = async (c: PhoneContactDto, p: Parameters<typeof patchContact>[1]) => {
+    try { await patchContact(c.id, p); setMsg(''); } catch { setMsg(t('phone.saveFailed')); setNoteKey((k) => k + 1); }
+    router.refresh();
+  };
   const upload = async (file: File | undefined) => {
     if (!file) return;
     if (file.size > MAX) return setMsg(t('phone.importTooBig'));
@@ -101,7 +104,7 @@ export function Contacts({ initial, tones, phoneTone }: { initial: PhoneContactD
             <input type="checkbox" role="switch" checked={cur.ringThrough} onChange={(e) => patch(cur, { ringThrough: e.target.checked })} />
           </label>
           <label className="field">{t('phone.note')}
-            <textarea key={cur.id} rows={3} defaultValue={cur.note ?? ''} onBlur={(e) => { if (e.target.value !== (cur.note ?? '')) patch(cur, { note: e.target.value }); }} />
+            <textarea key={cur.id + ':' + noteKey} rows={3} defaultValue={cur.note ?? ''} onBlur={(e) => { if (e.target.value !== (cur.note ?? '')) patch(cur, { note: e.target.value }); }} />
           </label>
         </section>
       )}
