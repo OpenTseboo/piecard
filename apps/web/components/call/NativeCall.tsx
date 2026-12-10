@@ -14,6 +14,7 @@ import type { ReadState } from '@/lib/chat';
 import type { Kind } from '@/lib/permissions';
 import type { Knock, MessageDto } from '@/lib/redis';
 import { Conversation } from '../Conversation';
+import { AudioDevices, currentAudio } from '../AudioDevices';
 import { InviteDialog } from '../InviteDialog';
 import { useT } from '../I18n';
 import { socketUrl, useRealtime } from '../Realtime';
@@ -70,7 +71,7 @@ export function NativeCall({ info, me, title, kind, chat }: {
 
   useEffect(() => {
     let since = 0, dataSince = 0, stop = false, known = new Set<string>();
-    desktopOrThrow('call_join', { url: socketUrl(info.url), token: info.token, key: info.key })
+    currentAudio().then((a) => stop || desktopOrThrow('call_join', { url: socketUrl(info.url), token: info.token, key: info.key, ...a }))
       .catch((e) => { if (!stop) { stop = true; setSnap({ status: 'failed', error: String(e) }); } });
     // ponytail: polls the app at 4 Hz (state) and 12 Hz (data packets); events if it ever shows up in profiles.
     const poll = async () => {
@@ -281,11 +282,12 @@ export function NativeCall({ info, me, title, kind, chat }: {
         <button type="button" className={`ctl${chatOpen ? ' on' : ''}`} aria-pressed={chatOpen} onClick={() => setChatOpen(!chatOpen)}>
           <Icon name="thread" size={20} /><span>{t('call.chat')}</span>
         </button>
-        {info.moderator && (
-          <details className="menu">
+        <details className="menu">
             <summary className="ctl"><Icon name="more" size={20} /><span>{t('call.more')}</span></summary>
             <div className="menu-list up call-more">
-              {people.length > 1 && <>
+              <div className="section-label" style={{ padding: 0 }}>{t('call.devices')}</div>
+              <AudioDevices />
+              {info.moderator && people.length > 1 && <>
                 <div className="section-label" style={{ padding: 0 }}>{t('call.manage')}</div>
                 {people.slice(1).map((p) => (
                   <div key={p.identity} className="row" style={{ gap: 4 }}>
@@ -297,10 +299,9 @@ export function NativeCall({ info, me, title, kind, chat }: {
                   </div>
                 ))}
               </>}
-              <button type="button" style={{ color: 'var(--danger)' }} onClick={() => moderateCall(info.callId, 'end').catch(() => {})}>{t('call.endAll')}</button>
+              {info.moderator && <button type="button" style={{ color: 'var(--danger)' }} onClick={() => moderateCall(info.callId, 'end').catch(() => {})}>{t('call.endAll')}</button>}
             </div>
           </details>
-        )}
         <button type="button" className="ctl leave" onClick={leave}><Icon name="phoneOff" size={20} /><span>{t('call.leave')}</span></button>
       </div>
       {inviting && <InviteDialog conversationId={info.conversationId} room={title} callId={info.callId} onClose={() => setInviting(false)} />}

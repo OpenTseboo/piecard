@@ -5,6 +5,7 @@ import { DisconnectReason, isE2EESupported, Room, RoomEvent, Track } from 'livek
 import { releaseAfterCall } from '@/app/(app)/later';
 import { hangupPhone } from '@/app/(app)/phone';
 import { callDtmf, desktop, desktopOrThrow, inDesktop } from '@/lib/desktop';
+import { applyAudio, AudioDevices, currentAudio } from '../AudioDevices';
 import { useT } from '../I18n';
 import { socketUrl, useRealtime } from '../Realtime';
 import { Avatar, Icon } from '../ui';
@@ -16,7 +17,6 @@ type State = 'connecting' | 'live' | 'ended' | 'failed';
 // In-call view of a phone call (no E2EE: the call leaves PieCard anyway). The room token was stored by answerPhone's
 // caller in localStorage (shared with the desktop app's call window), removed when the call ends.
 // ponytail: a tab closed mid-call leaves its entry behind; harmless, the token expires with the room.
-// ponytail: the Linux desktop app joins itself (call_join) and has no audio device picker.
 export function PhoneCall({ id, remote, name, company, outgoing, answeredAt: answered }: { id: string; remote: string; name: string | null; company: string | null; outgoing: boolean; answeredAt: string | null }) {
   const t = useT();
   const [state, setState] = useState<State>('connecting');
@@ -24,7 +24,6 @@ export function PhoneCall({ id, remote, name, company, outgoing, answeredAt: ans
   const [muted, setMuted] = useState(false);
   const [keypad, setKeypad] = useState(false);
   const [typed, setTyped] = useState('');
-  const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
   const audioBox = useRef<HTMLDivElement>(null);
   const [answeredAt, setAnsweredAt] = useState(answered); // outgoing: null until the callee picks up
   const elapsed = useElapsed(answeredAt);
@@ -41,7 +40,7 @@ export function PhoneCall({ id, remote, name, company, outgoing, answeredAt: ans
     const { url, token } = JSON.parse(saved) as { url: string; token: string };
     if (inDesktop() && !isE2EESupported()) {
       native.current = true;
-      desktopOrThrow('call_join', { url: socketUrl(url), token, key: '' }).catch(() => { if (!(gone || hung.current)) setState('failed'); });
+      currentAudio().then((a) => gone || hung.current || desktopOrThrow('call_join', { url: socketUrl(url), token, key: '', ...a })).catch(() => { if (!(gone || hung.current)) setState('failed'); });
       let since = 0;
       const poll = async () => {
         const r = await desktop('call_state', { since }) as [number, { status: string }] | null;
@@ -62,9 +61,8 @@ export function PhoneCall({ id, remote, name, company, outgoing, answeredAt: ans
         if (gone || hung.current) return r.disconnect();
         setRoom(r);
         setState('live');
+        await applyAudio(r);
         await r.localParticipant.setMicrophoneEnabled(!mutedRef.current).catch(() => {});
-        const o = await Room.getLocalDevices('audiooutput').catch(() => []);
-        if (!(gone || hung.current)) setOutputs(o);
       } catch { if (!(gone || hung.current)) setState('failed'); }
     })();
     return () => { gone = true; r.disconnect(); };
@@ -145,13 +143,10 @@ export function PhoneCall({ id, remote, name, company, outgoing, answeredAt: ans
         <div aria-live="polite" style={{ minHeight: 24, fontSize: 20, letterSpacing: '.08em' }}>{typed}</div>
         <Dialpad onDigit={digit} label={t('phone.keypad')} />
       </>}
-      {outputs.length > 0 && (
-        <label className="row" style={{ gap: 8 }}>{t('phone.audioDevice')}
-          <select defaultValue={room?.getActiveDevice('audiooutput')} onChange={(e) => room?.switchActiveDevice('audiooutput', e.target.value).catch(() => {})}>
-            {outputs.map((d) => <option key={d.deviceId} value={d.deviceId}>{d.label || d.deviceId}</option>)}
-          </select>
-        </label>
-      )}
+      {state === 'live' && <details className="menu">
+        <summary className="btn">{t('call.devices')}</summary>
+        <div className="menu-list call-more"><AudioDevices room={room} /></div>
+      </details>}
       <div className="call-controls">
         <button type="button" className={`ctl${muted ? ' off' : ''}`} aria-pressed={muted} onClick={toggleMute}><Icon name={muted ? 'micOff' : 'mic'} /><span>{t('phone.mute')}</span></button>
         <button type="button" className={`ctl${keypad ? ' on' : ''}`} aria-pressed={keypad} onClick={() => setKeypad(!keypad)}><Icon name="grid" /><span>{t('phone.keypad')}</span></button>

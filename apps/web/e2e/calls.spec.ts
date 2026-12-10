@@ -118,6 +118,34 @@ test('decline with message, LIVE badge and banner, join from the banner', async 
   await expect(arvid.locator('.call-banner')).toBeHidden({ timeout: 10_000 });
 });
 
+test('audio devices: microphone picked in settings is the one the call opens', async ({ browser }) => {
+  const page = await (await browser.newContext({ locale: 'de-DE', permissions: ['camera', 'microphone'] })).newPage();
+  await page.addInitScript(() => {
+    const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = (c) => { if (c?.audio) sessionStorage.setItem('gumAudio', JSON.stringify(c.audio)); return gum(c); };
+  });
+  await login(sql, page, 'arvid@m3.example');
+  await page.goto('/settings/sounds');
+  const mic = page.getByRole('combobox', { name: 'Mikrofon' });
+  await expect(mic.locator('option').nth(1)).toBeAttached();
+  const name = (await mic.locator('option').last().textContent())!;
+  await mic.selectOption({ label: name });
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('pc.audio')!).input.name)).toBe(name);
+
+  await sql`update "user" set status = 'active' where email = 'lena@m3.example'`; // /new lists active people only
+  await page.goto('/new');
+  await page.getByLabel(/Lena Hoffmann/).check();
+  await page.getByRole('button', { name: 'Starten' }).click();
+  await page.getByRole('button', { name: 'Video-Call starten' }).click();
+  await expect(page).toHaveURL(/\/call\//);
+  // Chrome hands the call page new device ids: the saved name finds the device again
+  await page.getByText('Mehr', { exact: true }).click();
+  const inCall = page.getByRole('combobox', { name: 'Mikrofon' });
+  await expect(inCall.locator('option:checked')).toHaveText(name);
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('gumAudio') ?? '')).toContain(await inCall.inputValue());
+  await page.getByRole('button', { name: 'Verlassen' }).click();
+});
+
 test('Linux desktop app: the app joins the call natively, the page draws people and controls', async ({ browser }) => {
   const arvid = await (await browser.newContext({ locale: 'de-DE' })).newPage();
   const lena = await (await browser.newContext({ locale: 'de-DE' })).newPage();

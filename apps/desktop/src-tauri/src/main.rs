@@ -282,7 +282,7 @@ fn main() {
         .manage(call::Calls::default())
         .invoke_handler(tauri::generate_handler![
             overlay, overlay_strokes, ring, ring_answer, call_window,
-            call::call_join, call::call_state, call::call_data, call::call_send, call::call_frame, call::call_share, call::call_mic, call::call_attrs, call::call_dtmf, call::call_key, call::call_leave
+            call::call_join, call::call_devices, call::call_device, call::call_state, call::call_data, call::call_send, call::call_frame, call::call_share, call::call_mic, call::call_attrs, call::call_dtmf, call::call_key, call::call_leave
         ])
         .menu(|app| {
             let switch = MenuItem::with_id(app, "workspaces", "Workspaces …", true, Some("CmdOrCtrl+Shift+O"))?;

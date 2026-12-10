@@ -1,5 +1,6 @@
 import { and, asc, eq, ne } from 'drizzle-orm';
-import { SetPage } from '@/components/SettingsUi';
+import { AudioDevices } from '@/components/AudioDevices';
+import { Group, SetPage } from '@/components/SettingsUi';
 import { SoundsSettings } from '@/components/SoundsSettings';
 import { requireUser } from '@/lib/auth';
 import { getMyConversations } from '@/lib/chat';
@@ -20,6 +21,7 @@ export default async function SoundsPage() {
   const rooms = (await getMyConversations()).filter((c) => c.kind !== 'dm').map((c) => ({ id: c.id, name: c.title }));
   return (
     <SetPage title={t('settings.sounds')} intro={t('sounds.intro')}>
+      <Group title={t('audio.title')} hint={t('audio.hint')}><div className="set-row block"><AudioDevices /></div></Group>
       <SoundsSettings initial={withDefaults(me.sounds)} tones={tones} people={people} rooms={rooms} />
     </SetPage>
   );

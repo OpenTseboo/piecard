@@ -35,11 +35,29 @@ type R<T> = Result<T, String>;
 fn unsupported<T>() -> R<T> { Err("unsupported".into()) }
 
 #[tauri::command]
-pub async fn call_join(app: tauri::AppHandle, url: String, token: String, key: String) -> R<()> {
+pub async fn call_join(app: tauri::AppHandle, url: String, token: String, key: String, input: Option<String>, output: Option<String>) -> R<()> {
     #[cfg(target_os = "linux")]
-    return imp::join(app, url, token, key).await;
+    return imp::join(app, url, token, key, input, output).await;
     #[cfg(not(target_os = "linux"))]
-    { let _ = (app, url, token, key); unsupported() }
+    { let _ = (app, url, token, key, input, output); unsupported() }
+}
+
+/// Microphones and speakers: `{ input: [{ id, name }], output: [...] }`.
+#[tauri::command]
+pub async fn call_devices() -> R<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return imp::devices();
+    #[cfg(not(target_os = "linux"))]
+    unsupported()
+}
+
+/// Switch microphone and/or speaker of the running call (no call: nothing to switch, the page keeps the choice for the next join).
+#[tauri::command]
+pub async fn call_device(calls: tauri::State<'_, Calls>, input: Option<String>, output: Option<String>) -> R<()> {
+    #[cfg(target_os = "linux")]
+    return imp::device(&calls, input, output);
+    #[cfg(not(target_os = "linux"))]
+    { let _ = (calls, input, output); unsupported() }
 }
 
 #[tauri::command]
@@ -140,7 +158,7 @@ mod imp {
     use livekit::webrtc::prelude::{I420Buffer, VideoBuffer, VideoFrame, VideoResolution, VideoRotation};
     use livekit::webrtc::video_source::{native::NativeVideoSource, RtcVideoSource};
     use livekit::webrtc::video_stream::native::NativeVideoStream;
-    use livekit::PlatformAudio;
+    use livekit::{PlatformAudio, PlayoutDeviceId, RecordingDeviceId};
     use serde_json::json;
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -167,7 +185,7 @@ mod imp {
         mic: LocalAudioTrack,
         feeds: Feeds,
         share: Option<Share>,
-        _audio: PlatformAudio, // keeps the microphone and speaker open
+        audio: PlatformAudio, // keeps the microphone and speaker open
     }
 
     const MIC: &str = "microphone";
@@ -186,12 +204,15 @@ mod imp {
         (options, Some(keys))
     }
 
-    pub async fn join(app: AppHandle, url: String, token: String, key: String) -> R<()> {
+    pub async fn join(app: AppHandle, url: String, token: String, key: String, input: Option<String>, output: Option<String>) -> R<()> {
         leave(app.clone()).await;
         let calls = app.state::<Calls>();
         calls.publish(json!({ "status": "connecting" }));
         let (mut options, keys) = room_options(&key);
         let audio = PlatformAudio::new().map_err(err)?;
+        // A saved device that is gone (unplugged) leaves the system default.
+        if let Some(i) = input { let _ = audio.set_recording_device(&RecordingDeviceId::from_unchecked_guid(&i)); }
+        if let Some(o) = output { let _ = audio.set_playout_device(&PlayoutDeviceId::from_unchecked_guid(&o)); }
         let mic = LocalAudioTrack::create_audio_track(MIC, audio.rtc_source());
         options.publish_tracks = vec![(
             LocalTrack::Audio(mic.clone()),
@@ -211,7 +232,7 @@ mod imp {
         {
             let mut s = calls.0.lock().unwrap();
             s.data.clear();
-            s.live = Some(Live { room: room.clone(), keys, mic, feeds: feeds.clone(), share: None, _audio: audio });
+            s.live = Some(Live { room: room.clone(), keys, mic, feeds: feeds.clone(), share: None, audio });
         }
         calls.publish(snapshot(&room));
         tauri::async_runtime::spawn(async move {
@@ -317,6 +338,21 @@ mod imp {
 
     fn live<T>(calls: &Calls, f: impl FnOnce(&mut Live) -> T) -> R<T> {
         calls.0.lock().unwrap().live.as_mut().map(f).ok_or_else(|| "no call".to_string())
+    }
+
+    pub fn devices() -> R<serde_json::Value> {
+        let a = PlatformAudio::new().map_err(err)?; // the call's own handle while one runs
+        let inputs: Vec<_> = a.recording_devices().map(|d| json!({ "id": d.id.as_str(), "name": d.name })).collect();
+        let outputs: Vec<_> = a.playout_devices().map(|d| json!({ "id": d.id.as_str(), "name": d.name })).collect();
+        Ok(json!({ "input": inputs, "output": outputs }))
+    }
+
+    pub fn device(calls: &Calls, input: Option<String>, output: Option<String>) -> R<()> {
+        let s = calls.0.lock().unwrap();
+        let Some(l) = s.live.as_ref() else { return Ok(()) };
+        if let Some(i) = input { l.audio.switch_recording_device(&RecordingDeviceId::from_unchecked_guid(&i)).map_err(err)?; }
+        if let Some(o) = output { l.audio.switch_playout_device(&PlayoutDeviceId::from_unchecked_guid(&o)).map_err(err)?; }
+        Ok(())
     }
 
     pub fn mic(calls: &Calls, on: bool) -> R<()> {

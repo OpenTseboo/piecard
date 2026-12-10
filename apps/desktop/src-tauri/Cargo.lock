@@ -3212,7 +3212,7 @@ dependencies = [
 
 [[package]]
 name = "piecard-desktop"
-version = "1.0.12"
+version = "1.0.13"
 dependencies = [
  "futures-util",
  "gtk",
