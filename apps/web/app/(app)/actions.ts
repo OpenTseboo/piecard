@@ -6,17 +6,12 @@ import { getMessage, getMyConversations, isParticipant, listMessages } from '@/l
 import { withTenant, type Tx } from '@/lib/db';
 import { removeFiles } from '@/lib/files';
 import { canAddMembers, canCreateConversation, canEditRoom, kindFor, validateNewConversation } from '@/lib/permissions';
-import { publish, rateLimited, realtimeToken as issueRt } from '@/lib/redis';
+import { publish, rateLimited } from '@/lib/redis';
 import { attachment, conversation, inviteLink, message, participant, reaction, user } from '@/lib/schema';
 import { disableGuests } from '@/lib/guests';
 import { appearOffline, inDnd, withDefaults } from '@/lib/sounds';
 import { toggleTask as flipTask } from '@/lib/markdown';
 import { liveStatus } from '@/lib/status';
-
-export async function realtimeToken() {
-  const s = await requireUser();
-  return issueRt(s.user.id, s.workspace.id, s.user.role === 'guest');
-}
 
 // "X is typing": the client calls this at most every 3 s while typing.
 export async function typing(conversationId: string, threadRootId: number | null) {

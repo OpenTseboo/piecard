@@ -1,6 +1,5 @@
 'use client';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { realtimeToken } from '@/app/(app)/actions';
 import type { RtEvent } from '@/lib/redis';
 
 // One socket per tab. Components subscribe with useRealtime(). "open" fires on every (re)connect
@@ -52,7 +51,13 @@ export function RealtimeConnection({ url }: { url: string }) {
     const schedule = () => { if (!stopped) timer = setTimeout(connect, Math.min(30_000, 500 * 2 ** retry++)); };
     async function connect() {
       let token: string;
-      try { token = await realtimeToken(); } catch { setOnline(false); return schedule(); }
+      try {
+        const r = await fetch('/api/realtime', { cache: 'no-store' });
+        const j = await r.json() as { token: string; build?: string };
+        // a deploy happened: this tab's server actions are dead, reload (not mid-call: the call survives on LiveKit)
+        if (j.build !== process.env.BUILD_TAG && !location.pathname.includes('/call/')) return location.reload();
+        token = j.token;
+      } catch { setOnline(false); return schedule(); }
       ws = new WebSocket(`${socketUrl(url)}?token=${encodeURIComponent(token)}${myOffline ? '&offline=1' : ''}`);
       socket = ws;
       ws.onopen = () => { retry = 0; setOnline(true); presence = {}; if (myDnd) setMyDnd(true); emit({ type: 'open' }); };
