@@ -104,7 +104,9 @@ export function AccountForm({ account }: { account: SipAccountDto | null }) {
             ))}
           </div>
         </Row>
-        <Row label={t('phone.clir')} hint={t('phone.clirHint')} htmlFor="sip-clir"><Switch id="sip-clir" checked={f.clir} onChange={(clir) => set({ clir })} /></Row>
+        {easybell
+          ? <Row label={t('phone.clir')} hint={t('phone.clirEasybell')} />
+          : <Row label={t('phone.clir')} hint={t('phone.clirHint')} htmlFor="sip-clir"><Switch id="sip-clir" checked={f.clir} onChange={(clir) => set({ clir })} /></Row>}
         <Row label={t('phone.premium')} hint={t('phone.premiumHint')} htmlFor="sip-premium"><Switch id="sip-premium" checked={f.allowPremium} onChange={(allowPremium) => set({ allowPremium })} /></Row>
       </Group>
     </form>

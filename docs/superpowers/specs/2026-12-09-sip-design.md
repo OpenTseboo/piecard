@@ -254,9 +254,12 @@ Linux-App; dort zeigt der Punkt „Telefon“ dann „im Browser öffnen“.
   Ausgehend über `piecard-out` mit `X-PC-Account`: richtige Nummer beim Gegenüber, Ton in beide Richtungen.
 - Gefundene Fehler (behoben): ausgehender LiveKit-Trunk braucht eine Nummernliste (`['*']`); in Dev muss LiveKit
   auch auf `172.17.0.1` lauschen; `[from-livekit]` setzt die Rufnummer aus dem Konto, weil livekit-sip `*` sendet.
-- Offen: Rufnummernunterdrückung. easybell ignoriert `Privacy: id` mit echter PAI; ein anonymer From-Header
-  wird mit 403 abgelehnt. Nächste Schritte: Einstellung in der easybell Cloud PBX oder ein Wahl-Präfix prüfen.
-  Bis dahin ist der Schalter CLIR bei easybell wirkungslos.
+- Rufnummernunterdrückung (2026-12-10 geprüft): easybell Cloud PBX ignoriert jede Signalisierung. Getestet:
+  Präfix `*31#` und `31` (beide 404), PAI-Display „Anonymous“ + `Privacy: id` (Nummer sichtbar),
+  From „Anonymous“ <CPBX-…> + PAI ohne Nummer + `Privacy: id` (Nummer sichtbar). Ein anonymer From-User
+  wird mit 403 abgelehnt. Folge: bei easybell kein CLIR-Schalter, sondern ein Hinweis auf die Einstellung
+  pro Endgerät im Kundenportal („Externe Rufnummernanzeige: Rufnummer unterdrückt“); `clir` wird für
+  easybell immer als false gespeichert.
 - 3 (Linux-App) noch nicht geprüft: braucht den CI-Build aus Task 10.
 
 ## Weitere Entscheidungen beim Design-Review

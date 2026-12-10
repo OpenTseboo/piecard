@@ -50,7 +50,7 @@ export async function saveSipAccount(input: SipAccountInput): Promise<'ok' | 'in
   const old = await mine(ws.id, me.id);
   const password = c.password ? sealPassword(c.password) : old?.password; // empty = keep
   if (!password) return 'invalid';
-  const v = { provider: input.provider, server, domain, username, password, displayName, number, transport: input.transport, clir: !!input.clir, allowPremium: !!input.allowPremium };
+  const v = { provider: input.provider, server, domain, username, password, displayName, number, transport: input.transport, clir: input.provider !== 'easybell' && !!input.clir, allowPremium: !!input.allowPremium }; // easybell ignores CLIR signalling (portal setting per device)
   const id = await withTenant(ws.id, async (tx) => {
     const [a] = old
       ? await tx.update(sipAccount).set(v).where(eq(sipAccount.id, old.id)).returning({ id: sipAccount.id })
