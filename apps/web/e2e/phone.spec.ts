@@ -288,3 +288,39 @@ test('decline and remind', async ({ page }) => {
   await expect(page).toHaveURL(/\/phone\/call\//);
   expect(await sql`select 1 from phone_call where direction = 'out' and remote = '+4922147100552' and started_at > now() - interval '1 minute'`).toHaveLength(1);
 });
+
+test('remind after the call: only offered in a call, no fake time, fires when the call ends', async ({ page }) => {
+  const account = await arvidWithAccount(page);
+  const ring = async (tag: string) => {
+    const chan = `PJSIP/after-${tag}-${Date.now()}`;
+    await expect.poll(() => post(page, '/api/sip/incoming', { account, from: '+4922147100552', chan }), { timeout: 15_000 }).toBe('ring');
+    return chan;
+  };
+  await sql`delete from reminder where user_id = (select id from "user" where email = 'arvid@m9.example')`; // from earlier tests
+  await page.goto('/');
+  await ring('idle'); // no call running: the option is not offered
+  await popup(page).getByRole('button', { name: 'Ablehnen und erinnern' }).click();
+  await expect(popup(page).getByRole('button', { name: 'In 15 Min' })).toBeVisible();
+  await expect(popup(page).getByRole('button', { name: 'Nach dem Call' })).toHaveCount(0);
+  await popup(page).getByRole('button', { name: 'Ablehnen', exact: true }).click();
+  await expect(popup(page)).toBeHidden();
+
+  await page.evaluate(() => localStorage.setItem('pc.inCall', String(Date.now()))); // what CallRoom does
+  await ring('busy');
+  await popup(page).getByRole('button', { name: 'Ablehnen und erinnern' }).click();
+  await popup(page).getByRole('button', { name: 'Nach dem Call' }).click();
+  await expect.poll(async () => (await sql`select 1 from reminder where at > '9000-01-01'`).length).toBe(1);
+  await page.evaluate(() => localStorage.removeItem('pc.inCall'));
+  await page.goto('/later');
+  await expect(page.getByText('Zurückrufen: Bernd Kaiser')).toBeVisible();
+  const waiting = page.locator('.later-item', { hasText: 'Nach dem Call' }); // not a time like "Fr., 01:00"
+  await expect(waiting).toHaveCount(1);
+  await expect(waiting).not.toContainText(/\d\d:\d\d/);
+
+  // My call ends (hang up): the reminder fires.
+  await ring('end');
+  await popup(page).getByRole('button', { name: 'Annehmen' }).click();
+  await expect(page).toHaveURL(/\/phone\/call\//);
+  await page.getByRole('button', { name: 'Auflegen' }).click();
+  await expect(page.getByRole('status').or(page.locator('.toast')).getByText('Zurückrufen: Bernd Kaiser')).toBeVisible();
+});

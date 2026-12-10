@@ -5,6 +5,7 @@ import { isParticipant } from '@/lib/chat';
 import { withTenant } from '@/lib/db';
 import { publish } from '@/lib/redis';
 import { message, phoneCall, reminder, user } from '@/lib/schema';
+import { AFTER_CALL } from '@/lib/phone';
 import { STATUS_MAX } from '@/lib/status';
 import { declinePhone } from './phone';
 
@@ -40,7 +41,7 @@ export async function clearReminder(messageId: number) {
   await publish(ws.id, [me.id], { type: 'sounds' });
 }
 
-const NEVER = new Date('9999-12-31T00:00:00Z'); // "after the call": due once releaseAfterCall runs
+const NEVER = new Date(AFTER_CALL); // "after the call": due once releaseAfterCall runs
 
 // Decline a ringing phone call and remind me to call back: in 15 min, after my running call ends, or at `at`
 // (evening: the client sends 18:00 of its own time zone as ISO). Again on the same call moves it.

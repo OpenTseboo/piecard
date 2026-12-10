@@ -13,7 +13,7 @@ import { toast } from '../Toast';
 import { audioReady, playTone } from '../tones';
 import { Avatar, Icon } from '../ui';
 
-type Ring = Extract<RtEvent, { type: 'phoneRing' }> & { ring: boolean; tone: string };
+type Ring = Extract<RtEvent, { type: 'phoneRing' }> & { ring: boolean; tone: string; inCall: boolean };
 declare global { interface Window { __ring?: (a: 'video' | 'audio' | 'decline') => void } }
 
 const RING_MS = 45_000; // same as lib/phone-calls.ts (server-only module)
@@ -42,8 +42,9 @@ export function PhoneIncoming() {
 
   useRealtime((e) => {
     if (e.type === 'phoneRing') {
-      const r = phoneRing(sounds, e.contact, new Date(), { lastRing: lastRing(e.call.remote), inCall: path.startsWith('/phone/call/') || Date.now() - Number(localStorage.getItem('pc.inCall')) < 15_000 });
-      setRing({ ...e, ...r }); setMuted(false); setRemind(false);
+      const inCall = path.startsWith('/phone/call/') || Date.now() - Number(localStorage.getItem('pc.inCall')) < 15_000; // my PieCard or phone call runs
+      const r = phoneRing(sounds, e.contact, new Date(), { lastRing: lastRing(e.call.remote), inCall });
+      setRing({ ...e, ...r, inCall }); setMuted(false); setRemind(false);
     }
     if (e.type === 'phoneRingStop' && ring?.call.id === e.id) setRing(null);
   });
@@ -120,7 +121,7 @@ export function PhoneIncoming() {
       </div>
       {remind ? (
         <div className="row" style={{ alignSelf: 'stretch', gap: 8 }}>
-          {(['in15', 'afterCall', 'evening'] as const).map((w) => <button key={w} type="button" className="btn small grow" onClick={() => later(w)}>{t(`incoming.${w}`)}</button>)}
+          {(ring.inCall ? ['in15', 'afterCall', 'evening'] as const : ['in15', 'evening'] as const).map((w) => <button key={w} type="button" className="btn small grow" onClick={() => later(w)}>{t(`incoming.${w}`)}</button>)}
         </div>
       ) : <button type="button" className="btn small" style={{ alignSelf: 'center' }} onClick={() => setRemind(true)}>{t('incoming.remind')}</button>}
     </div>

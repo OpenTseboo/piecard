@@ -130,3 +130,6 @@ export function searchNumber(numbers: { number: string }[], q: string): boolean 
   const d = e ? e.slice(1) : q.replace(/\D/g, '');
   return d.length > 1 && numbers.some((n) => n.number.includes(d));
 }
+
+// "After the call" reminders wait at this time (far future) until my running call ends; never show it as a time.
+export const AFTER_CALL = Date.UTC(9999, 11, 31);

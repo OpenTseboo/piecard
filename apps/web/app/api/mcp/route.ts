@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { addMembers, createConversation, deleteMessage, editMessage, fetchMessages, markRead, openDm, personCard, sendMessage, toggleReaction, toggleTask } from '@/app/(app)/actions';
+import { AFTER_CALL } from '@/lib/phone';
 import { clearReminder, setReminder, setStatus } from '@/app/(app)/later';
 import { search } from '@/app/(app)/search';
 import { getSession } from '@/lib/auth';
@@ -157,7 +158,7 @@ async function call(sess: Session, name: string, a: Args): Promise<Content[]> {
       return json({ ok: true });
     }
     case 'set_status': await setStatus(str(a.text), str(a.until) || null); return json({ ok: true });
-    case 'list_reminders': return json(await withTenant(sess.workspace.id, (tx) => listReminders(tx, me.id)));
+    case 'list_reminders': return json((await withTenant(sess.workspace.id, (tx) => listReminders(tx, me.id))).map((r) => (Date.parse(r.at) >= AFTER_CALL ? { ...r, at: null, afterCall: true } : r)));
     case 'set_reminder': await setReminder(int(a.message_id)!, str(a.at)); return json({ ok: true });
     case 'clear_reminder': await clearReminder(int(a.message_id)!); return json({ ok: true });
   }

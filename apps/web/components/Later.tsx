@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { clearCallReminder, clearReminder } from '@/app/(app)/later';
+import { AFTER_CALL } from '@/lib/phone';
 import { plain } from '@/lib/markdown';
 import { useT } from './I18n';
 import { useDial } from './phone/useDial';
@@ -23,7 +24,7 @@ export function LaterList() {
         <div key={r.phoneCallId} className="later-item">
           <Avatar id={r.authorId} name={r.author} size={32} />
           <span className="grow later-text">
-            <span className="row" style={{ gap: 6 }}><b>{t('later.callback', { name: r.author })}</b><span className="faint" style={{ fontSize: 12 }}>{when(r.at)}</span></span>
+            <span className="row" style={{ gap: 6 }}><b>{t('later.callback', { name: r.author })}</b><span className="faint" style={{ fontSize: 12 }}>{Date.parse(r.at) >= AFTER_CALL ? t('incoming.afterCall') : when(r.at)}</span></span>
             {dial.error && <span className="ellipsis">{dial.error}</span>}
           </span>
           <button type="button" className="btn small primary" disabled={dial.busy} onClick={() => dial.call(r.number!)}>{t('later.call')}</button>

@@ -6,6 +6,7 @@ import { setDnd, setOffline } from '@/app/(app)/sounds';
 import type { ReminderDto } from '@/lib/chat';
 import { STATUS_MAX, statusUntil } from '@/lib/status';
 import { appearOffline, inDnd, mentions, messageLevel, type Sounds } from '@/lib/sounds';
+import { AFTER_CALL } from '@/lib/phone';
 import { plain } from '@/lib/markdown';
 import type { Key, T } from '@/lib/i18n';
 import { useLocale, useT } from './I18n';
@@ -69,17 +70,25 @@ export function SoundsProvider({ sounds, tones, status, reminders, me, convs, ch
 
   // ponytail: a timer per reminder in every open client (several tabs: one notification thanks to the tag, a sound each).
   // Beyond ~24 days setTimeout overflows: those wait for a later page load.
+  const fire = (r: ReminderDto) => {
+    setNow(Date.now());
+    const title = t(r.phoneCallId ? 'later.notifyCall' : 'later.notify', { name: r.author });
+    toast(title);
+    if (!inDnd(sounds, new Date())) playMessageSound(sounds.messageSound);
+    notify(title, plain(r.text).slice(0, 200), `later-${r.messageId ?? r.phoneCallId}`, () => router.push(r.href));
+  };
   useEffect(() => {
-    const timers = reminders.map((r) => [r, Date.parse(r.at) - Date.now()] as const).filter(([, ms]) => ms > 0 && ms < 2 ** 31 - 1)
-      .map(([r, ms]) => setTimeout(() => {
-        setNow(Date.now());
-        const title = t(r.phoneCallId ? 'later.notifyCall' : 'later.notify', { name: r.author });
-        toast(title);
-        if (!inDnd(sounds, new Date())) playMessageSound(sounds.messageSound);
-        notify(title, plain(r.text).slice(0, 200), `later-${r.messageId ?? r.phoneCallId}`, () => router.push(r.href));
-      }, ms));
+    const timers = reminders.filter((r) => Date.parse(r.at) < AFTER_CALL).map((r) => [r, Date.parse(r.at) - Date.now()] as const).filter(([, ms]) => ms > 0 && ms < 2 ** 31 - 1)
+      .map(([r, ms]) => setTimeout(() => fire(r), ms));
     return () => timers.forEach(clearTimeout);
-  }, [reminders, sounds, t, router]);
+  }, [reminders, sounds, t, router]); // eslint-disable-line react-hooks/exhaustive-deps
+  // "After the call" reminders were waiting and are due now (my call ended): fire right away, there is no timer for them.
+  const waiting = useRef(new Set<string>());
+  useEffect(() => {
+    const was = waiting.current;
+    waiting.current = new Set(reminders.filter((r) => r.phoneCallId && Date.parse(r.at) >= AFTER_CALL).map((r) => r.phoneCallId!));
+    reminders.filter((r) => r.phoneCallId && was.has(r.phoneCallId) && Date.parse(r.at) < AFTER_CALL).forEach(fire);
+  }, [reminders]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const value = useMemo(() => ({ sounds, tones, status, reminders, now }), [sounds, tones, status, reminders, now]);
   return <SoundsCtx.Provider value={value}>{children}</SoundsCtx.Provider>;
