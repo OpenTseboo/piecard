@@ -9,11 +9,15 @@ function e164Of(raw: string, country: string): string | null {
   const s = raw.trim().replace(/\(0\)/g, '');
   if (!s || /[^\d\s+()\-./]/.test(s)) return null;
   const d = s.replace(/\D/g, '');
-  if (s.startsWith('+')) return '+' + d;
-  if (d.startsWith('00')) return '+' + d.slice(2);
+  if (s.startsWith('+')) return trunkZero('+' + d);
+  if (d.startsWith('00')) return trunkZero('+' + d.slice(2));
   if (d.startsWith('0')) return '+' + country + d.slice(1);
   return null; // ponytail: bare local numbers are ambiguous, rejected
 }
+
+// "+49 0900…": a 0 after +49 is the national trunk prefix and never part of the number (carriers strip it).
+// ponytail: only +49, the country the premium list covers; Italy (+39) keeps its 0, so no generic rule.
+const trunkZero = (e164: string) => e164.replace(/^\+490+/, '+49');
 
 /** E.164 or null (service codes, letters, empty, too short/long). */
 export function normalizeNumber(raw: string, country = '49'): string | null {
@@ -29,7 +33,7 @@ export function matchContact<T extends { numbers: { number: string }[] }>(list: 
 }
 
 const BLOCKED = ['+49900', '+49137', '+49118', '+4919', '+881', '+882', '+883', '+870'];
-export const blockedDestination = (e164: string): boolean => BLOCKED.some((p) => e164.startsWith(p));
+export const blockedDestination = (e164: string): boolean => BLOCKED.some((p) => trunkZero(e164).startsWith(p));
 
 const qp = (v: string) => Buffer.from(v.replace(/=([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))), 'latin1').toString('utf8');
 const unescape = (v: string) => v.replace(/\\([nN,;\\])/g, (_, c) => (c === 'n' || c === 'N' ? '\n' : c));

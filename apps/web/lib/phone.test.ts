@@ -24,6 +24,16 @@ test('blocked', () => {
   assert.equal(blockedDestination('+8701234'), true);
 });
 
+test('trunk zero after +49 does not bypass the premium block', () => {
+  for (const raw of ['+49 0900 1234567', '0049 0900 1234567', '+49 (0) 0900 1234567']) {
+    assert.equal(normalizeNumber(raw), '+499001234567', raw);
+    assert.equal(blockedDestination(normalizeNumber(raw)!), true, raw);
+  }
+  assert.equal(normalizeNumber('+49 0221 4710552'), '+492214710552');
+  assert.equal(blockedDestination('+4909001234567'), true);
+  assert.equal(blockedDestination('+49009001234567'), true);
+});
+
 const LINPHONE = [
   'BEGIN:VCARD', 'VERSION:3.0', 'N:Kaiser;Bernd;;;', 'ORG:Druckerei Kaiser',
   'TEL;TYPE=WORK:0221 4710 552', 'TEL;TYPE=CELL:+49 171 1234567', 'TEL:**31#',
