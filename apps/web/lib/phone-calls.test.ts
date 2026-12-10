@@ -239,6 +239,17 @@ test('room_finished closes a ringing outgoing call as failed', async () => {
   assert.equal(t.rows[0].status, 'failed');
 });
 
+test('owner leaving a ringing outgoing call cancels it at the provider', async () => {
+  const t = setup({ sipHangs: true });
+  await dial('w', 'u', '+49221470', t.deps);
+  assert.equal(await syncPhone('w', 'call0', 'participant_left', 'someone', t.deps), true);
+  assert.equal(t.rows[0].status, 'ringing'); // not the owner
+  assert.equal(await syncPhone('w', 'call0', 'participant_left', 'u', t.deps), true);
+  assert.equal(t.rows[0].status, 'failed');
+  assert.ok(t.rooms.includes('-w.call0')); // room gone: livekit-sip drops the SIP leg, the far phone stops ringing
+  assert.deepEqual(statuses(t.events), ['failed']);
+});
+
 test('dial marks the row failed when the room cannot be created', async () => {
   const t = setup({ roomFails: true });
   await assert.rejects(dial('w', 'u', '+49221470', t.deps), /lk down/);

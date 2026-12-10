@@ -71,6 +71,31 @@ export function PhoneCall({ id, remote, name, company, outgoing, answeredAt: ans
 
   useEffect(() => { if (state === 'ended' || state === 'failed') { sessionStorage.removeItem(stored); releaseAfterCall().catch(() => {}); } }, [state, stored]);
 
+  // Leaving the view ends the call. While it runs: ask before an in-app link or a reload/close navigates away.
+  const over = state === 'ended' || state === 'failed';
+  useEffect(() => {
+    if (over) return;
+    const click = (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!a || a.target === '_blank' || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const u = new URL(a.href, location.href);
+      if (u.origin !== location.origin || u.pathname === location.pathname || confirm(t('phone.leaveConfirm'))) return;
+      e.preventDefault(); e.stopPropagation(); // capture phase: Next's Link never sees the click
+    };
+    const unload = (e: BeforeUnloadEvent) => e.preventDefault();
+    addEventListener('click', click, true);
+    addEventListener('beforeunload', unload);
+    return () => { removeEventListener('click', click, true); removeEventListener('beforeunload', unload); };
+  }, [over, t]);
+  // Left anyway (confirmed, back button): hang up, so an answered call ends and a still ringing outgoing one is cancelled at
+  // the provider. Deferred a tick, so React's dev double mount does not hang up a call that stays.
+  const mounted = useRef(false);
+  const overRef = useRef(over); overRef.current = over;
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; setTimeout(() => { if (!mounted.current && !overRef.current && !hung.current) hangupPhone(id).catch(() => {}); }); };
+  }, [id]);
+
   // An outgoing call reports pick-up and failure (no answer, busy) by event.
   useRealtime((e) => {
     if (e.type !== 'phoneCall' || e.call.id !== id) return;

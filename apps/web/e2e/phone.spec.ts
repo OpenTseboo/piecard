@@ -215,6 +215,28 @@ test('incoming pops up during a PieCard call, silent there when call waiting is 
   }
 });
 
+test('leaving a running phone call asks first and hangs up when confirmed', async ({ page }) => {
+  const account = await arvidWithAccount(page);
+  await page.routeWebSocket(/:7880|\/lk/, () => {}); // LiveKit never answers: no webhook, only the client can end it
+  await page.goto('/');
+  const chan = 'PJSIP/leave-' + Date.now();
+  await expect.poll(() => post(page, '/api/sip/incoming', { account, from: '+4922147100552', chan }), { timeout: 15_000 }).toBe('ring');
+  await popup(page).getByRole('button', { name: 'Annehmen' }).click();
+  await expect(page).toHaveURL(/\/phone\/call\//);
+  const url = page.url();
+  const asked: string[] = [];
+  page.once('dialog', (d) => { asked.push(d.message()); d.dismiss(); });
+  await page.getByRole('link', { name: /^Telefon/ }).click();
+  await expect.poll(() => asked.length).toBe(1);
+  await page.waitForTimeout(500);
+  expect(page.url()).toBe(url); // stayed
+  expect(await callRow(chan)).toBe('answered');
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('link', { name: /^Telefon/ }).click();
+  await expect(page).toHaveURL(/\/phone$/);
+  await expect.poll(() => callRow(chan)).toBe('ended');
+});
+
 const badge = (page: Page) => page.getByRole('link', { name: /^Telefon/ }).locator('.badge');
 
 test('history and missed badge', async ({ page }) => {
