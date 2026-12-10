@@ -74,9 +74,10 @@ pub fn call_frame(calls: tauri::State<Calls>, sid: String, since: u64) -> R<taur
     { let _ = (calls, sid, since); unsupported() }
 }
 
-/// Mute or unmute my microphone.
+/// Mute or unmute my microphone. Async: the SDK's mute spawns a tokio task, which panics on the main thread
+/// where Tauri runs sync commands (crashed the app on the mic button).
 #[tauri::command]
-pub fn call_mic(calls: tauri::State<Calls>, on: bool) -> R<()> {
+pub async fn call_mic(calls: tauri::State<'_, Calls>, on: bool) -> R<()> {
     #[cfg(target_os = "linux")]
     return imp::mic(&calls, on);
     #[cfg(not(target_os = "linux"))]

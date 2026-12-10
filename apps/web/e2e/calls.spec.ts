@@ -184,6 +184,13 @@ test('Linux desktop app: the app joins the call natively, the page draws people 
   await expect(lena.getByRole('button', { name: 'Malen' })).toBeEnabled();
   await lena.getByRole('button', { name: 'Freigabe beenden' }).click();
   await expect(stage).toBeHidden();
+  // The chat beside the call (was a 500 page in the Linux app)
+  await lena.getByRole('button', { name: 'Chat im Call' }).click();
+  const callChat = lena.getByRole('complementary', { name: 'Chat im Call' });
+  await callChat.getByRole('textbox').fill('Hallo aus dem Call');
+  await callChat.getByRole('textbox').press('Enter');
+  await expect(callChat.locator('.msg', { hasText: 'Hallo aus dem Call' })).toBeVisible();
+  await expect(lena).toHaveURL(/\/call\//);
   const sent = await lena.evaluate(() => (window as unknown as { __calls: [string, { topic?: string; on?: boolean }][] }).__calls);
   expect(sent.some(([c, a]) => c === 'call_send' && a.topic === 'reaction')).toBe(true);
   expect(sent.filter(([c]) => c === 'call_share').map(([, a]) => a.on)).toEqual([true, false]);

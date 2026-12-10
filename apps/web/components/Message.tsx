@@ -39,7 +39,7 @@ export function Message({ m, me, quick, onReply, onThread, onJump, footer }: {
   const t = useT();
   const time = useTime();
   const when = useWhen();
-  const rem = useSounds().reminders.find((r) => r.messageId === m.id);
+  const rem = useSounds()?.reminders.find((r) => r.messageId === m.id); // the call page has no SoundsProvider
   const [picker, setPicker] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);

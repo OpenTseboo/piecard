@@ -218,6 +218,14 @@ test('editor: formatting is stored as Markdown, checklists are shared', async ({
   await expect(img).toBeVisible();
   await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1); // Lena may load it: bound to the message
   await expect(log.locator('.msg', { has: img }).locator('.att-list')).toHaveCount(0);
+  // A click opens it large in the page (the desktop app has no tabs), Escape closes it
+  const viewer = log.page();
+  await img.click();
+  const box = viewer.getByRole('dialog', { name: 'Skizze' });
+  await expect(box.getByRole('img', { name: 'Skizze' })).toBeVisible();
+  await viewer.keyboard.press('Escape');
+  await expect(box).toBeHidden();
+  expect(viewer.context().pages()).toHaveLength(1);
 });
 
 test('profile picture: upload, others see it, remove', async ({ browser }) => {
