@@ -66,7 +66,7 @@ test('settings save keeps password secret', async ({ page }) => {
   const [acc] = await sql`select password from sip_account where workspace_id = (select id from workspace where tenant_domain = ${DOMAIN})`;
   expect(acc.password).not.toContain(secret); // sealed
   expect(await sql`select 1 from audit_log where target like ${'%' + secret + '%'}`).toHaveLength(0);
-  expect(ami.actions.some((a) => a.Action === 'Command' && a.Command.includes('reload'))).toBe(true);
+  expect(ami.actions.some((a) => a.Action === 'Reload' && a.Module === 'res_pjsip.so')).toBe(true);
 });
 
 // Incoming calls: Asterisk's hook posts to /api/sip/incoming (ring) and /api/sip/ended (hangup).

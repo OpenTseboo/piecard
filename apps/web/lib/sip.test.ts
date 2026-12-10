@@ -65,5 +65,5 @@ test('syncAll writes every account', async () => {
   assert.match(await readFile(join(dir, 'a2.conf'), 'utf8'), /^password=pw-a2$/m);
   assert.equal((await stat(join(dir, 'a1.conf'))).mode & 0o777, 0o600);
   assert.equal(calls.length, 1);
-  assert.match(calls[0].Command, /reload res_pjsip/);
+  assert.deepEqual(calls[0], { Action: 'Reload', Module: 'res_pjsip.so' });
 });

@@ -94,7 +94,8 @@ expiration=120
 }
 
 const confDir = () => process.env.SIP_CONF_DIR ?? '/data/sip';
-const reload = (call: typeof ami) => call({ Action: 'Command', Command: 'module reload res_pjsip.so' });
+// Reload, not Command: Command needs the AMI right "command" (any CLI command), Reload only "system".
+const reload = (call: typeof ami) => call({ Action: 'Reload', Module: 'res_pjsip.so' });
 const write = (a: Account) => writeFile(join(confDir(), `${a.id}.conf`), accountConf(a, openPassword(a.password)), { mode: 0o600 });
 
 // All accounts of all tenants: runs as DB owner (RLS would hide other workspaces), only at startup and on account changes.
