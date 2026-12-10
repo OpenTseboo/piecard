@@ -9,7 +9,7 @@ const PAGE = 50;
 type Filter = 'all' | 'missed';
 
 // Call history of the user, newest first. Reloads when any call changes (phoneCall event); opening it marks missed calls seen.
-export function History({ initial, onCall }: { initial: PhoneCallRow[]; onCall: (remote: string) => void }) {
+export function History({ initial, version, onCall, onSave }: { initial: PhoneCallRow[]; version: number; onCall: (remote: string) => void; onSave: (remote: string) => void }) {
   const t = useT();
   const locale = useLocale();
   const [filter, setFilter] = useState<Filter>('all');
@@ -18,6 +18,7 @@ export function History({ initial, onCall }: { initial: PhoneCallRow[]; onCall: 
 
   const reload = (f: Filter) => listPhoneCalls(f).then((r) => { setRows(r); setMore(r.length === PAGE); }).catch(() => {});
   const loadMore = () => listPhoneCalls(filter, rows.at(-1)?.startedAt).then((r) => { setRows((l) => [...l, ...r]); setMore(r.length === PAGE); }).catch(() => {});
+  useEffect(() => { if (version) reload(filter); }, [version]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { markPhoneSeen().catch(() => {}); }, []);
   useRealtime((e) => {
     if (e.type !== 'phoneCall') return;
@@ -58,6 +59,7 @@ export function History({ initial, onCall }: { initial: PhoneCallRow[]; onCall: 
                 <b>{name}</b>
                 <div className="sub">{label(c)}</div>
               </div>
+              {!c.contactName && /^\+/.test(c.remote) && <button type="button" className="btn small" onClick={() => onSave(c.remote)}>{t('phone.saveContact')}</button>}
               <time dateTime={c.startedAt}>{when(c.startedAt)}</time>
               <button type="button" className="icon-btn" aria-label={t('phone.callAria', { name })} onClick={() => onCall(c.remote)}><Icon name="phone" /></button>
             </li>,

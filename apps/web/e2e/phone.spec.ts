@@ -217,3 +217,22 @@ test('badge re-syncs after a reconnect', async ({ page }) => {
   drop!(); // the client reconnects ("open") and the sidebar refreshes
   await expect(badge(page)).toHaveText('1', { timeout: 30_000 }); // socket reopens, the layout refreshes, the count follows
 });
+
+test('import linphone vcf', async ({ page }) => {
+  const account = await arvidWithAccount(page);
+  await sql`delete from phone_contact where name in ('Kerstin Brandt', 'Mama')`;
+  await page.goto('/phone/contacts');
+  await page.locator('input[type=file]').setInputFiles('e2e/fixtures/linphone.vcf');
+  await expect(page.getByText('2 neu, 1 zusammengeführt')).toBeVisible();
+  await page.getByRole('link', { name: /Kerstin Brandt/ }).click();
+  await expect(page.getByText('+49 221 4710552')).toBeVisible();
+  await expect(page.getByText('+49 172 9876543')).toBeVisible(); // number added by the merge
+  await expect(page.getByText('Brandt Grafik').first()).toBeVisible();
+  await page.getByLabel('Klingelton für Kerstin Brandt').selectOption({ label: 'Glas' });
+  await expect.poll(async () => (await sql`select tone from phone_contact where name = 'Kerstin Brandt'`)[0]?.tone).toBe('glas');
+  await page.goto('/');
+  const chan = 'PJSIP/vcf-' + Date.now();
+  await expect.poll(() => post(page, '/api/sip/incoming', { account, from: '+492214710552', chan }), { timeout: 15_000 }).toBe('ring');
+  await expect(popup(page)).toContainText('Kerstin Brandt');
+  await post(page, '/api/sip/ended', { chan, cause: '16' });
+});

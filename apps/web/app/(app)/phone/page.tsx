@@ -28,6 +28,10 @@ export default async function PhonePage() {
           <div className="faint hide-narrow" style={{ fontSize: 13 }}>{t('phone.subtitle')}</div>
           {account && <div className="faint mobile-only" style={{ fontSize: 13 }}>{account.provider === 'easybell' ? 'easybell' : account.server} · {account.number}</div>}
         </div>
+        <nav className="tabs hide-narrow" aria-label={t('phone.title')}>
+          <Link href="/phone" aria-current="page">{t('phone.tabHistory')}</Link>
+          <Link href="/phone/contacts">{t('phone.contacts')}</Link>
+        </nav>
       </header>
       <PhoneDial initial={initial} contacts={contacts} />
     </main>
