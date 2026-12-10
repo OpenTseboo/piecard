@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { DisconnectReason, isE2EESupported, Room, RoomEvent, Track } from 'livekit-client';
+import { releaseAfterCall } from '@/app/(app)/later';
 import { hangupPhone } from '@/app/(app)/phone';
 import { callDtmf, desktop, desktopOrThrow, inDesktop } from '@/lib/desktop';
 import { useT } from '../I18n';
@@ -68,7 +69,7 @@ export function PhoneCall({ id, remote, name, company, outgoing, answeredAt: ans
     return () => { gone = true; r.disconnect(); };
   }, [id]);
 
-  useEffect(() => { if (state === 'ended' || state === 'failed') sessionStorage.removeItem(stored); }, [state, stored]);
+  useEffect(() => { if (state === 'ended' || state === 'failed') { sessionStorage.removeItem(stored); releaseAfterCall().catch(() => {}); } }, [state, stored]);
 
   // An outgoing call reports pick-up and failure (no answer, busy) by event.
   useRealtime((e) => {

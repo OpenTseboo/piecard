@@ -773,6 +773,13 @@ const de = {
   'later.open': "Öffnen",
   'later.notify': "Erinnerung: Nachricht von {name}",
   'later.dueCount': "{n} fällig",
+  'later.callback': "Zurückrufen: {name}",
+  'later.call': "Anrufen",
+  'later.notifyCall': "Zurückrufen: {name}",
+  'incoming.remind': "Ablehnen und erinnern",
+  'incoming.in15': "In 15 Min",
+  'incoming.afterCall': "Nach dem Call",
+  'incoming.evening': "Heute Abend",
   'notify.message': "{name} in {title}",
 };
 
@@ -1546,6 +1553,13 @@ const en: Record<Key, string> = {
   'later.open': "Open",
   'later.notify': "Reminder: message from {name}",
   'later.dueCount': "{n} due",
+  'later.callback': "Call back: {name}",
+  'later.call': "Call",
+  'later.notifyCall': "Call back: {name}",
+  'incoming.remind': "Decline and remind",
+  'incoming.in15': "In 15 min",
+  'incoming.afterCall': "After the call",
+  'incoming.evening': "This evening",
   'notify.message': "{name} in {title}",
 };
 

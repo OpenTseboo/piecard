@@ -5,7 +5,8 @@ import { runningCalls, type CallDto } from './calls';
 import { withTenant, type Tx } from './db';
 import type { Kind, RoomRole } from './permissions';
 import type { AttachmentDto, MessageDto } from './redis';
-import { attachment, conversation, message, participant, reaction, reminder, user } from './schema';
+import { formatNumber } from './phone';
+import { attachment, conversation, message, participant, phoneCall, phoneContact, reaction, reminder, user } from './schema';
 
 export type Conv = {
   id: string; kind: Kind; name: string | null; description: string | null; title: string;
@@ -163,9 +164,19 @@ export async function listReminders(tx: Tx, me: string) {
     .from(reminder).innerJoin(message, eq(message.id, reminder.messageId)).innerJoin(user, eq(user.id, message.authorId))
     .innerJoin(participant, and(eq(participant.conversationId, message.conversationId), eq(participant.userId, me), gt(message.id, participant.historyFrom)))
     .where(and(eq(reminder.userId, me), isNull(message.deletedAt))).orderBy(asc(reminder.at));
-  return rows.map((r) => ({
-    messageId: r.messageId, at: r.at.toISOString(), conversationId: r.conversationId, text: r.text.text.slice(0, 300), authorId: r.authorId, author: r.author,
+  const msgs = rows.map((r) => ({
+    messageId: r.messageId as number | null, phoneCallId: null as string | null, number: null as string | null,
+    at: r.at.toISOString(), conversationId: r.conversationId as string | null, text: r.text.text.slice(0, 300), authorId: r.authorId, author: r.author,
     href: `/c/${r.conversationId}?${r.threadRootId && !r.alsoInChannel ? `thread=${r.threadRootId}&` : ''}m=${r.messageId}`,
   }));
+  // Callback reminders of declined phone calls: "author" is the contact name or the formatted number.
+  const calls = await tx.select({ id: phoneCall.id, at: reminder.at, remote: phoneCall.remote, name: phoneContact.name })
+    .from(reminder).innerJoin(phoneCall, eq(phoneCall.id, reminder.phoneCallId)).leftJoin(phoneContact, eq(phoneContact.id, phoneCall.contactId))
+    .where(and(eq(reminder.userId, me), eq(phoneCall.userId, me)));
+  const cbs = calls.map((c) => ({
+    messageId: null as number | null, phoneCallId: c.id as string | null, number: c.remote as string | null,
+    at: c.at.toISOString(), conversationId: null as string | null, text: '', authorId: c.id, author: c.name ?? formatNumber(c.remote), href: '/phone',
+  }));
+  return [...msgs, ...cbs].sort((a, b) => a.at.localeCompare(b.at));
 }
 export type ReminderDto = Awaited<ReturnType<typeof listReminders>>[number];
