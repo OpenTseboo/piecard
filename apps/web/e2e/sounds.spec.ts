@@ -83,3 +83,40 @@ test('do not disturb: only exceptions ring through, with their tone', async ({ b
   await expect(incoming).toContainText('Lena Hoffmann');
   await expect(incoming).toContainText('Klingelton: Puls (Person)');
 });
+
+test('message sound plays in the open chat when the window is not focused; menus close on outside click', async ({ browser }) => {
+  const tom = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  await tom.addInitScript(() => {
+    const w = window as unknown as { focused: boolean; beeps: number };
+    w.focused = true; w.beeps = 0;
+    Document.prototype.hasFocus = () => w.focused;
+    const osc = AudioContext.prototype.createOscillator;
+    AudioContext.prototype.createOscillator = function () { w.beeps++; return osc.call(this); };
+  });
+  await login(sql, tom, 'tom@m5.example');
+
+  await tom.getByLabel('Konto').click();
+  await expect(tom.locator('.menu-list.acct')).toBeVisible();
+  await tom.locator('main').click({ position: { x: 5, y: 5 } });
+  await expect(tom.locator('.menu-list.acct')).toBeHidden();
+  await tom.getByLabel('Konto').click();
+  await tom.keyboard.press('Escape');
+  await expect(tom.locator('.menu-list.acct')).toBeHidden();
+
+  await tom.goto('/new');
+  await tom.getByLabel(/Lena Hoffmann/).check();
+  await tom.getByRole('button', { name: 'Starten' }).click();
+  await expect(tom.getByLabel('Nachricht an Lena Hoffmann')).toBeVisible();
+  const chat = tom.url();
+
+  const lena = await (await browser.newContext({ locale: 'de-DE' })).newPage();
+  await login(sql, lena, 'lena@m5.example');
+  await lena.goto(chat);
+  const say = async (text: string) => { await lena.getByLabel('Nachricht an Tom Berg').fill(text); await lena.keyboard.press('Enter'); await expect(tom.getByRole('log', { name: 'Nachrichten' }).getByText(text)).toBeVisible(); };
+  await say('Im Blick');
+  await tom.waitForTimeout(300);
+  expect(await tom.evaluate(() => (window as unknown as { beeps: number }).beeps)).toBe(0);
+  await tom.evaluate(() => { (window as unknown as { focused: boolean }).focused = false; });
+  await say('Im Hintergrund');
+  await expect.poll(() => tom.evaluate(() => (window as unknown as { beeps: number }).beeps)).toBeGreaterThan(0);
+});

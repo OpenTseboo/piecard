@@ -52,9 +52,9 @@ export function SoundsProvider({ sounds, tones, status, reminders, me, convs, ch
     const m = e.message, c = convs[m.conversationId];
     const level = messageLevel(sounds, m.conversationId, m.authorId, c?.dm ?? false);
     if (level === 'off' || (level === 'mentions' && !mentions(m.text, me.name)) || inDnd(sounds, new Date())) return;
-    if (m.conversationId === active && !document.hidden) return; // already on screen
+    if (m.conversationId === active && document.hasFocus()) return; // already in front of me (a visible but unfocused window still rings)
     playMessageSound(sounds.messageSound);
-    if (document.hidden || !audioReady()) {
+    if (!document.hasFocus() || !audioReady()) {
       const title = c && !c.dm ? t('notify.message', { name: m.authorName, title: c.title }) : m.authorName;
       open.current.set(m.conversationId, notify(title, plain(m.text).slice(0, 200), `msg-${m.conversationId}`, () => router.push(`/c/${m.conversationId}?m=${m.id}`)));
     }

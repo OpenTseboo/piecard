@@ -70,7 +70,9 @@ export function playTone(tone: string, volume: number, loop = true): () => void 
 
 export function playMessageSound(kind: 'tropfen' | 'klick' | 'none') {
   if (kind === 'none' || !audioReady()) return;
-  const c = audio(), t = c.currentTime + 0.01, o = c.createOscillator(), g = c.createGain();
+  const c = audio();
+  c.resume(); // WebKit (desktop app on Linux/macOS) suspends the context while the window is in the background
+  const t = c.currentTime + 0.01, o = c.createOscillator(), g = c.createGain();
   if (kind === 'tropfen') { o.frequency.setValueAtTime(1400, t); o.frequency.exponentialRampToValueAtTime(500, t + 0.15); }
   else { o.type = 'square'; o.frequency.value = 2200; }
   const dur = kind === 'tropfen' ? 0.18 : 0.03;
