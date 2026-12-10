@@ -9,8 +9,10 @@ export const desktopOrThrow = (cmd: string, args?: Record<string, unknown>) => i
 export const desktop = (cmd: string, args?: Record<string, unknown>) => internals()?.invoke(cmd, args).catch(() => null) ?? Promise.resolve(null);
 export const callDtmf = (code: number, digit: string) => desktop('call_dtmf', { code, digit });
 // Desktop app: a call opens in its own window, so the chats stay usable. Older apps without call_window: this window.
+// ponytail: 1.0.11 knows the window only for /call/ and returns quietly for /phone/call/; drop the check once it is gone.
+const old = (path: string) => path.startsWith('/phone/') && /PieCard\/1\.0\.11\b/.test(navigator.userAgent);
 export const openCall = (path: string, push: (p: string) => void) => {
-  if (!inDesktop()) return push(path);
+  if (!inDesktop() || old(path)) return push(path);
   desktopOrThrow('call_window', { path }).catch(() => push(path));
 };
 // Leaving: the call window closes; anywhere else (browser, call in the main window) go to the chat.

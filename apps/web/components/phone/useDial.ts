@@ -2,6 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { dialPhone } from '@/app/(app)/phone';
+import { openCall } from '@/lib/desktop';
 import { useT } from '../I18n';
 
 // Dials and opens /phone/call/<id>. Stores the room token like PhoneIncoming does (the call page cannot fetch it twice).
@@ -16,8 +17,8 @@ export function useDial() {
     try {
       const r = await dialPhone(raw);
       if ('error' in r) return setError(t(`phone.err.${r.error}`));
-      sessionStorage.setItem('pc.phone.' + r.id, JSON.stringify({ url: r.url, token: r.token }));
-      router.push(`/phone/call/${r.id}`);
+      localStorage.setItem('pc.phone.' + r.id, JSON.stringify({ url: r.url, token: r.token }));
+      openCall(`/phone/call/${r.id}`, (p) => router.push(p));
     } catch { setError(t('phone.err.failed')); } finally { setBusy(false); }
   };
   return { call, busy, error, setError };

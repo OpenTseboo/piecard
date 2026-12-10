@@ -14,7 +14,8 @@ import { Dialpad, dtmfCode } from './Dialpad';
 type State = 'connecting' | 'live' | 'ended' | 'failed';
 
 // In-call view of a phone call (no E2EE: the call leaves PieCard anyway). The room token was stored by answerPhone's
-// caller in sessionStorage; after a reload it is gone and the call cannot be rejoined.
+// caller in localStorage (shared with the desktop app's call window), removed when the call ends.
+// ponytail: a tab closed mid-call leaves its entry behind; harmless, the token expires with the room.
 // ponytail: the Linux desktop app joins itself (call_join) and has no audio device picker.
 export function PhoneCall({ id, remote, name, company, outgoing, answeredAt: answered }: { id: string; remote: string; name: string | null; company: string | null; outgoing: boolean; answeredAt: string | null }) {
   const t = useT();
@@ -35,7 +36,7 @@ export function PhoneCall({ id, remote, name, company, outgoing, answeredAt: ans
 
   useEffect(() => {
     let gone = false;
-    const saved = sessionStorage.getItem(stored);
+    const saved = localStorage.getItem(stored);
     if (!saved) { setState('failed'); return; }
     const { url, token } = JSON.parse(saved) as { url: string; token: string };
     if (inDesktop() && !isE2EESupported()) {
@@ -69,25 +70,17 @@ export function PhoneCall({ id, remote, name, company, outgoing, answeredAt: ans
     return () => { gone = true; r.disconnect(); };
   }, [id]);
 
-  useEffect(() => { if (state === 'ended' || state === 'failed') { sessionStorage.removeItem(stored); releaseAfterCall().catch(() => {}); } }, [state, stored]);
+  useEffect(() => { if (state === 'ended' || state === 'failed') { localStorage.removeItem(stored); releaseAfterCall().catch(() => {}); } }, [state, stored]);
 
-  // Leaving the view ends the call. While it runs: ask before an in-app link or a reload/close navigates away.
+  // Leaving the view ends the call. While it runs: ask before a reload/close (the page has no in-app links during the call).
   const over = state === 'ended' || state === 'failed';
   useEffect(() => {
     if (over) return;
-    const click = (e: MouseEvent) => {
-      const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
-      if (!a || a.target === '_blank' || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      const u = new URL(a.href, location.href);
-      if (u.origin !== location.origin || u.pathname === location.pathname || confirm(t('phone.leaveConfirm'))) return;
-      e.preventDefault(); e.stopPropagation(); // capture phase: Next's Link never sees the click
-    };
     const unload = (e: BeforeUnloadEvent) => e.preventDefault();
-    addEventListener('click', click, true);
     addEventListener('beforeunload', unload);
-    return () => { removeEventListener('click', click, true); removeEventListener('beforeunload', unload); };
-  }, [over, t]);
-  // Left anyway (confirmed, back button): hang up, so an answered call ends and a still ringing outgoing one is cancelled at
+    return () => removeEventListener('beforeunload', unload);
+  }, [over]);
+  // Left anyway (back button): hang up, so an answered call ends and a still ringing outgoing one is cancelled at
   // the provider. Deferred a tick, so React's dev double mount does not hang up a call that stays.
   const mounted = useRef(false);
   const overRef = useRef(over); overRef.current = over;
@@ -95,6 +88,15 @@ export function PhoneCall({ id, remote, name, company, outgoing, answeredAt: ans
     mounted.current = true;
     return () => { mounted.current = false; setTimeout(() => { if (!mounted.current && !overRef.current && !hung.current) hangupPhone(id).catch(() => {}); }); };
   }, [id]);
+
+  // Tells other windows (PhoneIncoming: call waiting instead of ringing) that I am in a call, like CallRoom.
+  useEffect(() => {
+    if (over) return;
+    const beat = () => localStorage.setItem('pc.inCall', String(Date.now()));
+    beat();
+    const i = setInterval(beat, 5000);
+    return () => { clearInterval(i); localStorage.removeItem('pc.inCall'); };
+  }, [over]);
 
   // An outgoing call reports pick-up and failure (no answer, busy) by event.
   useRealtime((e) => {
@@ -118,12 +120,13 @@ export function PhoneCall({ id, remote, name, company, outgoing, answeredAt: ans
     setState('ended'); // also aborts a join still in progress: `hung` stops it from flipping back to live
     hung.current = true;
     await Promise.allSettled([native.current ? desktop('call_leave') : left.current?.disconnect(), hangupPhone(id)]);
+    desktop('call_window'); // the call window closes; elsewhere the ended view stays
   };
 
   if (state === 'ended' || state === 'failed') return (
     <main className="call-gone" role="alert">
       <p>{t(state === 'ended' ? 'call.ended' : 'call.failed')}</p>
-      <Link className="btn primary" href="/">{t('call.toChat')}</Link>
+      <Link className="btn primary" href="/" onClick={() => desktop('call_window')}>{t('call.toChat')}</Link>
     </main>
   );
 

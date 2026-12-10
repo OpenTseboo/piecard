@@ -154,7 +154,7 @@ fn ring(app: AppHandle, webview: Webview, query: Option<String>) -> tauri::Resul
 }
 
 /// Calls get their own window, so the chats stay usable in the main window. Async: building a window in a sync command can deadlock on Windows.
-/// path = "/call/<id>?…" opens or reuses it;
+/// path = "/call/<id>?…" or "/phone/call/<id>" opens or reuses it;
 /// None closes it, if the caller is the call window (leaving a call that runs in the main window changes nothing).
 #[tauri::command]
 async fn call_window(app: AppHandle, webview: Webview, path: Option<String>) -> tauri::Result<()> {
@@ -166,7 +166,7 @@ async fn call_window(app: AppHandle, webview: Webview, path: Option<String>) -> 
     };
     let mut url = webview.url()?;
     let (p, q) = path.split_once('?').unwrap_or((&path, ""));
-    if !p.starts_with("/call/") {
+    if !p.starts_with("/call/") && !p.starts_with("/phone/call/") {
         return Ok(());
     }
     url.set_path(p);

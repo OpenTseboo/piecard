@@ -1,13 +1,17 @@
 import Link from 'next/link';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { phoneAvailable } from '@/app/(app)/phone';
 import { PhoneCall } from '@/components/phone/PhoneCall';
+import { PhoneIncoming } from '@/components/phone/PhoneIncoming';
+import { RealtimeConnection } from '@/components/Realtime';
 import { requireUser } from '@/lib/auth';
 import { withTenant } from '@/lib/db';
 import { getT } from '@/lib/i18n-server';
-import { phoneCall, phoneContact } from '@/lib/schema';
+import { phoneCall, phoneContact, ringtone } from '@/lib/schema';
+import { withDefaults } from '@/lib/sounds';
 
-// A running phone call of mine. The room token comes from answerPhone/dialPhone via sessionStorage (see PhoneCall).
+// A running phone call of mine, outside the app shell like /call/<id> (the desktop app opens it in its call window).
+// The room token comes from answerPhone/dialPhone via localStorage (see PhoneCall).
 export default async function PhoneCallPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { user: me, workspace: ws } = await requireUser();
@@ -23,5 +27,10 @@ export default async function PhoneCallPage({ params }: { params: Promise<{ id: 
     </main>
   );
   const { call } = row;
-  return <PhoneCall id={id} remote={call.remote} name={row.name} company={row.company} outgoing={call.direction === 'out'} answeredAt={call.answeredAt?.toISOString() ?? null} />;
+  const tones = await withTenant(ws.id, (tx) => tx.select({ id: ringtone.id, name: ringtone.name }).from(ringtone).where(eq(ringtone.userId, me.id)).orderBy(asc(ringtone.createdAt)));
+  return <>
+    <RealtimeConnection url={process.env.REALTIME_URL ?? '/rt'} />
+    <PhoneIncoming own={{ sounds: withDefaults(me.sounds), tones }} />
+    <PhoneCall id={id} remote={call.remote} name={row.name} company={row.company} outgoing={call.direction === 'out'} answeredAt={call.answeredAt?.toISOString() ?? null} />
+  </>;
 }

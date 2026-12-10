@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { remindCallback } from '@/app/(app)/later';
 import { answerPhone, declinePhone } from '@/app/(app)/phone';
 import type { RtEvent } from '@/lib/redis';
-import { desktop, inDesktop } from '@/lib/desktop';
+import { desktop, inDesktop, openCall } from '@/lib/desktop';
 import { phoneRing } from '@/lib/sounds';
 import { useT } from '../I18n';
 import { useRealtime } from '../Realtime';
@@ -65,8 +65,8 @@ export function PhoneIncoming({ own }: { own?: Pick<ReturnType<typeof useSounds>
     if (!r) return toast(t('phone.answerFailed'), true);
     if (r === 'taken') return toast(t('phone.taken'));
     if (r === 'gone') return;
-    sessionStorage.setItem('pc.phone.' + id, JSON.stringify(r)); // the call page needs the room token; it cannot be fetched twice
-    router.push(`/phone/call/${id}`);
+    localStorage.setItem('pc.phone.' + id, JSON.stringify(r)); // the call page needs the room token; it cannot be fetched twice
+    openCall(`/phone/call/${id}`, (p) => router.push(p));
   };
   const decline = () => { setRing(null); declinePhone(ring!.call.id).catch(() => {}); };
   // Declines (remindCallback does it on the server, so the ringing stops everywhere) and creates the callback reminder.

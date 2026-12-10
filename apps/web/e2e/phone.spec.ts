@@ -171,13 +171,13 @@ test('hang up while still connecting leaves and drops the token', async ({ page 
   await popup(page).getByRole('button', { name: 'Annehmen' }).click();
   await expect(page).toHaveURL(/\/phone\/call\//);
   const key = 'pc.phone.' + page.url().split('/').pop();
-  expect(await page.evaluate((k) => sessionStorage.getItem(k) !== null, key)).toBe(true);
+  expect(await page.evaluate((k) => localStorage.getItem(k) !== null, key)).toBe(true);
   await page.getByRole('button', { name: 'Stumm' }).click();
   await page.getByRole('button', { name: 'Auflegen' }).click();
   await expect(page.getByText('Der Call ist beendet.')).toBeVisible();
   await page.waitForTimeout(1500); // the pending join must not flip the view back
   await expect(page.getByText('Der Call ist beendet.')).toBeVisible();
-  expect(await page.evaluate((k) => sessionStorage.getItem(k), key)).toBeNull();
+  expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBeNull();
   await expect.poll(() => callRow(chan)).toBe('ended'); // no LiveKit webhook ever arrived
 });
 
@@ -226,7 +226,7 @@ test('incoming during a PieCard call is silent when call waiting is off', async 
   }
 });
 
-test('leaving a running phone call asks first and hangs up when confirmed', async ({ page }) => {
+test('leaving a running phone call (back button) hangs up', async ({ page }) => {
   const account = await arvidWithAccount(page);
   await page.routeWebSocket(/:7880|\/lk/, () => {}); // LiveKit never answers: no webhook, only the client can end it
   await page.goto('/');
@@ -234,17 +234,10 @@ test('leaving a running phone call asks first and hangs up when confirmed', asyn
   await expect.poll(() => post(page, '/api/sip/incoming', { account, from: '+4922147100552', chan }), { timeout: 15_000 }).toBe('ring');
   await popup(page).getByRole('button', { name: 'Annehmen' }).click();
   await expect(page).toHaveURL(/\/phone\/call\//);
-  const url = page.url();
-  const asked: string[] = [];
-  page.once('dialog', (d) => { asked.push(d.message()); d.dismiss(); });
-  await page.getByRole('link', { name: /^Telefon/ }).click();
-  await expect.poll(() => asked.length).toBe(1);
-  await page.waitForTimeout(500);
-  expect(page.url()).toBe(url); // stayed
+  await expect(page.locator('.sidebar')).toHaveCount(0); // outside the app shell, like /call/<id>
   expect(await callRow(chan)).toBe('answered');
-  page.once('dialog', (d) => d.accept());
-  await page.getByRole('link', { name: /^Telefon/ }).click();
-  await expect(page).toHaveURL(/\/phone$/);
+  await page.goBack();
+  await expect(page).not.toHaveURL(/\/phone\/call\//);
   await expect.poll(() => callRow(chan)).toBe('ended');
 });
 
@@ -408,6 +401,8 @@ test('remind after the call: only offered in a call, no fake time, fires when th
   await ring('end');
   await popup(page).getByRole('button', { name: 'Annehmen' }).click();
   await expect(page).toHaveURL(/\/phone\/call\//);
+  const main = await page.context().newPage(); // the app window beside the call window (the call page has no app shell)
+  await main.goto('/');
   await page.getByRole('button', { name: 'Auflegen' }).click();
-  await expect(page.getByRole('status').or(page.locator('.toast')).getByText('Zurückrufen: Bernd Kaiser')).toBeVisible();
+  await expect(main.getByRole('status').or(main.locator('.toast')).getByText('Zurückrufen: Bernd Kaiser')).toBeVisible();
 });
