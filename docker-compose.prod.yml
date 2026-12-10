@@ -110,7 +110,7 @@ services:
     expose: ["5038", "5060"]
 
   livekit-sip:
-    image: livekit/sip
+    image: livekit/sip:v1.28.0
     profiles: [phone]
     restart: unless-stopped
     environment:
