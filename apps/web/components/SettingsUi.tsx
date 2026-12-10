@@ -1,8 +1,8 @@
 // Building blocks of every settings page: a page head, groups (cards) of rows with label and hint on the left, control on the right.
 import type { ReactNode } from 'react';
 
-export const SetPage = ({ title, intro, actions, children, wide }: { title: string; intro?: string; actions?: ReactNode; children: ReactNode; wide?: boolean }) => (
-  <main className={`page set-page${wide ? ' wide' : ''}`}>
+export const SetPage = ({ title, intro, actions, children }: { title: string; intro?: string; actions?: ReactNode; children: ReactNode }) => (
+  <main className="page set-page">
     <header className="set-head">
       <div className="grow"><h1>{title}</h1>{intro && <p className="muted">{intro}</p>}</div>
       {actions}
