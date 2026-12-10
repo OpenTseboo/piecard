@@ -1,13 +1,14 @@
 'use server';
-import { and, desc, eq, gt, lt } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lt, ne } from 'drizzle-orm';
 import { requireUser } from '@/lib/auth';
 import { withTenant } from '@/lib/db';
 import { audit } from '@/lib/guests';
 import { answer, decline, dial, hangup, type DialResult } from '@/lib/phone-calls';
-import { checkSipInput } from '@/lib/phone';
+import { checkSipInput, normalizeNumber, parseVcards, planImport, type ContactInput } from '@/lib/phone';
 import { sealPassword, registrationState, removeAccount, writeAccount } from '@/lib/sip';
 import type { PhoneCallDto } from '@/lib/phone-types';
-import { phoneCall, phoneContact, sipAccount, user, workspace } from '@/lib/schema';
+import { phoneCall, phoneContact, ringtone, sipAccount, user, workspace } from '@/lib/schema';
+import { BUILTIN } from '@/lib/sounds';
 
 export type SipAccountDto = Omit<typeof sipAccount.$inferSelect, 'password' | 'workspaceId' | 'userId' | 'createdAt'> & { hasPassword: true };
 export type SipAccountInput = {
@@ -147,4 +148,79 @@ export async function setPhoneWorkspace(on: boolean): Promise<void> {
   const { user: me, workspace: ws } = await requireUser();
   if (me.role !== 'admin') throw new Error('forbidden');
   await withTenant(ws.id, (tx) => tx.update(workspace).set({ phone: !!on }).where(eq(workspace.id, ws.id)));
+}
+
+// Contacts are private per user.
+export type PhoneContactDto = Omit<typeof phoneContact.$inferSelect, 'workspaceId' | 'userId' | 'createdAt'> & { inPieCard: boolean };
+export type ContactSave = ContactInput & { tone: string | null; ringThrough: boolean };
+const MAX_VCF = 2 * 1024 * 1024;
+
+export async function listContacts(): Promise<PhoneContactDto[]> {
+  const { user: me, workspace: ws } = await allowed();
+  const [rows, members] = await withTenant(ws.id, async (tx) => [
+    await tx.select().from(phoneContact).where(eq(phoneContact.userId, me.id)),
+    await tx.select({ email: user.email }).from(user).where(and(eq(user.status, 'active'), ne(user.role, 'guest'))),
+  ] as const);
+  const emails = new Set(members.map((m) => m.email.toLowerCase()));
+  return rows.map(({ workspaceId: _w, userId: _u, createdAt: _c, ...c }) => ({ ...c, inPieCard: !!c.email && emails.has(c.email.trim().toLowerCase()) }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+}
+
+// Returns the id. Throws 'invalid' without a name or a valid number; an unknown tone falls back to the phone tone.
+export async function saveContact(id: string | null, c: ContactSave): Promise<string> {
+  const { user: me, workspace: ws } = await allowed();
+  const text = (v?: string) => String(v ?? '').trim().slice(0, 500) || null;
+  const numbers = (c.numbers ?? []).flatMap((n) => { const number = normalizeNumber(String(n.number)); return number ? [{ number, label: String(n.label ?? '').trim().slice(0, 40) }] : []; });
+  const name = text(c.name)?.slice(0, 200);
+  if (!name || numbers.length === 0) throw new Error('invalid');
+  return withTenant(ws.id, async (tx) => {
+    const tones = (await tx.select({ id: ringtone.id }).from(ringtone).where(eq(ringtone.userId, me.id))).map((r) => r.id);
+    const v = { name, company: text(c.company), role: text(c.role), email: text(c.email), note: String(c.note ?? '').trim().slice(0, 5000) || null,
+      tone: c.tone && ((BUILTIN as readonly string[]).includes(c.tone) || tones.includes(c.tone)) ? c.tone : null, ringThrough: !!c.ringThrough, numbers };
+    let cid: string;
+    if (!id) cid = (await tx.insert(phoneContact).values({ workspaceId: ws.id, userId: me.id, ...v }).returning({ id: phoneContact.id }))[0].id;
+    else {
+      const [r] = await tx.update(phoneContact).set(v).where(and(eq(phoneContact.id, id), eq(phoneContact.userId, me.id))).returning({ id: phoneContact.id });
+      if (!r) throw new Error('forbidden');
+      cid = r.id;
+    }
+    // earlier calls from these numbers now show the contact
+    await tx.update(phoneCall).set({ contactId: cid }).where(and(eq(phoneCall.userId, me.id), isNull(phoneCall.contactId), inArray(phoneCall.remote, numbers.map((n) => n.number))));
+    return cid;
+  });
+}
+
+// Detail edits send only the changed field, so quick successive edits cannot overwrite each other.
+export async function patchContact(id: string, p: { tone?: string | null; ringThrough?: boolean; note?: string }): Promise<void> {
+  const { user: me, workspace: ws } = await allowed();
+  await withTenant(ws.id, async (tx) => {
+    const v: Partial<typeof phoneContact.$inferInsert> = {};
+    if (p.ringThrough !== undefined) v.ringThrough = !!p.ringThrough;
+    if (p.note !== undefined) v.note = String(p.note).trim().slice(0, 5000) || null;
+    if (p.tone !== undefined) {
+      const tones = (await tx.select({ id: ringtone.id }).from(ringtone).where(eq(ringtone.userId, me.id))).map((r) => r.id);
+      v.tone = p.tone && ((BUILTIN as readonly string[]).includes(p.tone) || tones.includes(p.tone)) ? p.tone : null;
+    }
+    if (Object.keys(v).length) await tx.update(phoneContact).set(v).where(and(eq(phoneContact.id, id), eq(phoneContact.userId, me.id)));
+  });
+}
+
+export async function deleteContact(id: string): Promise<void> {
+  const { user: me, workspace: ws } = await allowed();
+  await withTenant(ws.id, (tx) => tx.delete(phoneContact).where(and(eq(phoneContact.id, id), eq(phoneContact.userId, me.id))));
+}
+
+export async function importVcards(text: string): Promise<{ added: number; merged: number; skipped: number } | { error: 'tooBig' }> {
+  const { user: me, workspace: ws } = await allowed();
+  if (Buffer.byteLength(String(text)) > MAX_VCF) return { error: 'tooBig' };
+  const parsed = parseVcards(String(text));
+  return withTenant(ws.id, async (tx) => {
+    const existing = await tx.select().from(phoneContact).where(eq(phoneContact.userId, me.id));
+    const { rows, ...counts } = planImport(existing, parsed);
+    for (const { id, ...v } of rows) {
+      if (id) await tx.update(phoneContact).set(v).where(and(eq(phoneContact.id, id), eq(phoneContact.userId, me.id)));
+      else await tx.insert(phoneContact).values({ workspaceId: ws.id, userId: me.id, ...v });
+    }
+    return counts;
+  });
 }

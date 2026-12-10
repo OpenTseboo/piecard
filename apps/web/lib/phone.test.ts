@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blockedDestination, findContact, matchContact, normalizeNumber, parseVcards } from './phone.ts';
+import { blockedDestination, findContact, formatNumber, matchContact, normalizeNumber, parseVcards, planImport, searchNumber } from './phone.ts';
 
 test('normalize variants', () => {
   for (const raw of ['0221 4710-552', '+49 (0)221 4710552', '0049 221 4710552', '+492214710552']) {
@@ -69,4 +69,35 @@ test('matchContact matches the typed prefix of a number', () => {
   assert.equal(matchContact(list, '022'), undefined); // too short
   assert.equal(matchContact(list, '0171 123'), undefined);
   assert.equal(matchContact(list, '*31#'), undefined);
+});
+
+test('format number', () => {
+  assert.equal(formatNumber('+492214710552'), '+49 221 4710552');
+  assert.equal(formatNumber('+4369912345'), '+4369912345');
+});
+
+test('import merges by number and never overwrites', () => {
+  const old = { id: 'a', name: 'Kerstin', company: 'Alt GmbH', role: null, email: null, note: null, numbers: [{ number: '+492214710552', label: 'Geschäftlich' }] };
+  const parsed = [
+    { name: 'Kerstin B.', company: 'Neu AG', email: 'k@x.de', numbers: [{ number: '+492214710552', label: 'Mobil' }, { number: '+491729876543', label: 'Mobil' }] },
+    { name: 'Mama', numbers: [{ number: '+491712345678', label: 'Mobil' }] },
+    { name: 'Mama 2', note: 'hi', numbers: [{ number: '+491712345678', label: 'Privat' }] }, // duplicate inside the file
+    { name: 'Ohne Nummer', numbers: [] },
+  ];
+  const r = planImport([old], parsed);
+  assert.deepEqual([r.added, r.merged, r.skipped], [1, 2, 1]);
+  const k = r.rows.find((x) => x.id === 'a')!;
+  assert.equal(k.name, 'Kerstin');
+  assert.equal(k.company, 'Alt GmbH');
+  assert.equal(k.email, 'k@x.de');
+  assert.equal(k.numbers.length, 2);
+  const m = r.rows.find((x) => x.id === null)!;
+  assert.deepEqual([m.name, m.note, m.numbers.length], ['Mama', 'hi', 1]);
+  assert.equal(planImport([old], [{ name: 'x', numbers: [{ number: '+492214710552', label: 'a' }] }]).rows.length, 0); // nothing new: no write
+});
+
+test('number search maps national input', () => {
+  const c = [{ number: '+492214710552' }];
+  for (const q of ['0221 47', '+49 221 4710', '0049221', '4710', '221']) assert.ok(searchNumber(c, q), q);
+  for (const q of ['0171', 'abc', '5', '']) assert.ok(!searchNumber(c, q), q);
 });

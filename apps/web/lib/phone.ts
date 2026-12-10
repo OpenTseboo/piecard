@@ -99,3 +99,34 @@ export function checkSipInput(i: { server: string; domain?: string; username: st
   if (!username || username.length > 100 || !displayName || displayName.length > 80 || !number) return null;
   return { server: server.toLowerCase(), domain: domain.toLowerCase() || null, username, displayName, number, password };
 }
+
+/** "+49 221 4710552": German numbers split after a 3-digit area code (ponytail: no area-code table), others stay E.164. */
+export const formatNumber = (e164: string): string => (/^\+49\d{8,}$/.test(e164) ? `+49 ${e164.slice(3, 6)} ${e164.slice(6)}` : e164);
+
+export type StoredContact = { id: string; name: string; company: string | null; role: string | null; email: string | null; note: string | null; numbers: { number: string; label: string }[] };
+export type ImportRow = Omit<StoredContact, 'id'> & { id: string | null };
+
+/**
+ * vCard import: a contact whose number already exists (in the DB or earlier in the file) is merged: missing numbers and
+ * empty fields are filled, nothing is overwritten. Contacts without a valid number are skipped. `rows` = new (id null) or changed ones.
+ */
+export function planImport(existing: StoredContact[], parsed: ContactInput[]): { rows: ImportRow[]; added: number; merged: number; skipped: number } {
+  const work = existing.map((c) => ({ c: { ...c, numbers: [...c.numbers] } as ImportRow, dirty: false }));
+  let added = 0, merged = 0, skipped = 0;
+  for (const p of parsed) {
+    if (!p.numbers.length) { skipped++; continue; }
+    const hit = work.find((w) => w.c.numbers.some((n) => p.numbers.some((m) => m.number === n.number)));
+    const w = hit ?? { c: { id: null, name: p.name, company: null, role: null, email: null, note: null, numbers: [] } as ImportRow, dirty: true };
+    if (hit) merged++; else { added++; work.push(w); }
+    for (const k of ['company', 'role', 'email', 'note'] as const) if (!w.c[k] && p[k]) { w.c[k] = p[k]!; w.dirty = true; }
+    for (const n of p.numbers) if (!w.c.numbers.some((x) => x.number === n.number)) { w.c.numbers.push(n); w.dirty = true; }
+  }
+  return { rows: work.filter((w) => w.dirty).map((w) => w.c), added, merged, skipped };
+}
+
+/** Contact search by number: national input ("0221 47") is mapped like normalizeNumber does, bare digits match anywhere. */
+export function searchNumber(numbers: { number: string }[], q: string): boolean {
+  const e = e164Of(q, '49');
+  const d = e ? e.slice(1) : q.replace(/\D/g, '');
+  return d.length > 1 && numbers.some((n) => n.number.includes(d));
+}
