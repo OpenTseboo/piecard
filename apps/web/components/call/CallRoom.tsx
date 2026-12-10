@@ -16,7 +16,7 @@ import type { Knock, MessageDto } from '@/lib/redis';
 import { InviteDialog } from '../InviteDialog';
 import { socketUrl } from '../Realtime';
 import { Conversation } from '../Conversation';
-import { applyAudio, AudioDevices } from '../AudioDevices';
+import { applyDevices, Devices } from '../Devices';
 import { useT } from '../I18n';
 import { useRealtime } from '../Realtime';
 import { Avatar, Icon } from '../ui';
@@ -119,7 +119,7 @@ export function CallRoom({ info, me, title, kind, video, chat }: {
         if (gone) return;
         setRoom(r);
         setState('live');
-        await applyAudio(r, !pref.audio);
+        await applyDevices(r, pref);
         if (pref.mic !== false) await r.localParticipant.setMicrophoneEnabled(true).catch(() => setMediaDenied(true));
         if (video) await r.localParticipant.setCameraEnabled(true).catch(() => setMediaDenied(true));
       } catch (e) {
@@ -309,11 +309,10 @@ function Controls({ room, info, me, drawing, setDrawing, canDraw, chatOpen, setC
 }) {
   const t = useT();
   const lp = room.localParticipant;
-  const [cams, setCams] = useState<MediaDeviceInfo[]>([]);
+  const [more, setMore] = useState(false);
   const hand = lp.attributes.hand === '1';
   const mic = lp.isMicrophoneEnabled, cam = lp.isCameraEnabled, sharing = lp.isScreenShareEnabled;
   const close = (e: React.MouseEvent) => { const d = e.currentTarget.closest('details'); if (d) d.open = false; };
-  const loadDevices = async () => setCams(await Room.getLocalDevices('videoinput').catch(() => []));
 
   return (
     <div role="toolbar" aria-label={t('call.controls')} className="call-controls">
@@ -344,18 +343,11 @@ function Controls({ room, info, me, drawing, setDrawing, canDraw, chatOpen, setC
       <button type="button" className={`ctl${chatOpen ? ' on' : ''}`} aria-pressed={chatOpen} onClick={() => setChatOpen(!chatOpen)}>
         <Icon name="thread" size={20} /><span>{t('call.chat')}</span>
       </button>
-      <details className="menu" onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open) loadDevices(); }}>
+      <details className="menu" onToggle={(e) => setMore((e.currentTarget as HTMLDetailsElement).open)}>
         <summary className="ctl"><Icon name="more" size={20} /><span>{t('call.more')}</span></summary>
         <div className="menu-list up call-more">
           <div className="section-label" style={{ padding: 0 }}>{t('call.devices')}</div>
-          <AudioDevices room={room} />
-          {cams.length > 0 && (
-            <label className="field">{t('call.camDevice')}
-              <select defaultValue={room.getActiveDevice('videoinput')} onChange={(e) => room.switchActiveDevice('videoinput', e.target.value).catch(() => {})}>
-                {cams.map((d) => <option key={d.deviceId} value={d.deviceId}>{d.label || d.deviceId.slice(0, 8)}</option>)}
-              </select>
-            </label>
-          )}
+          {more && <Devices room={room} />}{/* mounted on open: names appear once the call has permission */}
           {info.moderator && people.length > 1 && <>
             <div className="section-label" style={{ padding: 0 }}>{t('call.manage')}</div>
             {people.filter((p) => p.identity !== me.id).map((p) => (

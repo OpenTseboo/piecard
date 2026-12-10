@@ -5,7 +5,7 @@ import { DisconnectReason, isE2EESupported, Room, RoomEvent, Track } from 'livek
 import { releaseAfterCall } from '@/app/(app)/later';
 import { hangupPhone } from '@/app/(app)/phone';
 import { callDtmf, desktop, desktopOrThrow, inDesktop } from '@/lib/desktop';
-import { applyAudio, AudioDevices, currentAudio } from '../AudioDevices';
+import { applyDevices, Devices, currentDevices } from '../Devices';
 import { useT } from '../I18n';
 import { socketUrl, useRealtime } from '../Realtime';
 import { Avatar, Icon } from '../ui';
@@ -40,7 +40,7 @@ export function PhoneCall({ id, remote, name, company, outgoing, answeredAt: ans
     const { url, token } = JSON.parse(saved) as { url: string; token: string };
     if (inDesktop() && !isE2EESupported()) {
       native.current = true;
-      currentAudio().then((a) => gone || hung.current || desktopOrThrow('call_join', { url: socketUrl(url), token, key: '', ...a })).catch(() => { if (!(gone || hung.current)) setState('failed'); });
+      currentDevices().then((a) => gone || hung.current || desktopOrThrow('call_join', { url: socketUrl(url), token, key: '', input: a.input, output: a.output })).catch(() => { if (!(gone || hung.current)) setState('failed'); });
       let since = 0;
       const poll = async () => {
         const r = await desktop('call_state', { since }) as [number, { status: string }] | null;
@@ -61,7 +61,7 @@ export function PhoneCall({ id, remote, name, company, outgoing, answeredAt: ans
         if (gone || hung.current) return r.disconnect();
         setRoom(r);
         setState('live');
-        await applyAudio(r);
+        await applyDevices(r);
         await r.localParticipant.setMicrophoneEnabled(!mutedRef.current).catch(() => {});
       } catch { if (!(gone || hung.current)) setState('failed'); }
     })();
@@ -145,7 +145,7 @@ export function PhoneCall({ id, remote, name, company, outgoing, answeredAt: ans
       </>}
       {state === 'live' && <details className="menu">
         <summary className="btn">{t('call.devices')}</summary>
-        <div className="menu-list call-more"><AudioDevices room={room} /></div>
+        <div className="menu-list call-more"><Devices room={room} camera={false} /></div>
       </details>}
       <div className="call-controls">
         <button type="button" className={`ctl${muted ? ' off' : ''}`} aria-pressed={muted} onClick={toggleMute}><Icon name={muted ? 'micOff' : 'mic'} /><span>{t('phone.mute')}</span></button>

@@ -2,7 +2,6 @@
 // The call page inside the Linux desktop app: its webview (WebKitGTK) has no WebRTC, so the app joins the call
 // itself (apps/desktop/src-tauri/src/call.rs, LiveKit Rust SDK) and this page draws people, shares and controls.
 // Video arrives as JPEG frames (call_frame), data packets (drawing, cursors, reactions) through call_data/call_send.
-// ponytail: the first camera only, no camera picker yet.
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -14,7 +13,7 @@ import type { ReadState } from '@/lib/chat';
 import type { Kind } from '@/lib/permissions';
 import type { Knock, MessageDto } from '@/lib/redis';
 import { Conversation } from '../Conversation';
-import { AudioDevices, currentAudio } from '../AudioDevices';
+import { Devices, currentDevices } from '../Devices';
 import { InviteDialog } from '../InviteDialog';
 import { useT } from '../I18n';
 import { socketUrl, useRealtime } from '../Realtime';
@@ -71,7 +70,7 @@ export function NativeCall({ info, me, title, kind, chat }: {
 
   useEffect(() => {
     let since = 0, dataSince = 0, stop = false, known = new Set<string>();
-    currentAudio().then((a) => stop || desktopOrThrow('call_join', { url: socketUrl(info.url), token: info.token, key: info.key, ...a }))
+    currentDevices().then((a) => stop || desktopOrThrow('call_join', { url: socketUrl(info.url), token: info.token, key: info.key, input: a.input, output: a.output }))
       .catch((e) => { if (!stop) { stop = true; setSnap({ status: 'failed', error: String(e) }); } });
     // ponytail: polls the app at 4 Hz (state) and 12 Hz (data packets); events if it ever shows up in profiles.
     const poll = async () => {
@@ -261,7 +260,7 @@ export function NativeCall({ info, me, title, kind, chat }: {
         <button type="button" className={`ctl${mine?.mic ? '' : ' off'}`} aria-pressed={!!mine?.mic} aria-label={t('call.mic')} onClick={() => desktop('call_mic', { on: !mine?.mic })}>
           <Icon name={mine?.mic ? 'mic' : 'micOff'} size={20} /><span>{t(mine?.mic ? 'call.mic' : 'call.micOff')}</span>
         </button>
-        <button type="button" className={`ctl${mine?.cam ? '' : ' off'}`} aria-pressed={!!mine?.cam} aria-label={t('call.cam')} onClick={() => desktopOrThrow('call_cam', { on: !mine?.cam }).catch(() => { setNotice(t('call.noCam')); setTimeout(() => setNotice(null), 6000); })}>
+        <button type="button" className={`ctl${mine?.cam ? '' : ' off'}`} aria-pressed={!!mine?.cam} aria-label={t('call.cam')} onClick={() => currentDevices().then((d) => desktopOrThrow('call_cam', { on: !mine?.cam, device: d.camera })).catch(() => { setNotice(t('call.noCam')); setTimeout(() => setNotice(null), 6000); })}>
           <Icon name={mine?.cam ? 'video' : 'videoOff'} size={20} /><span>{t(mine?.cam ? 'call.cam' : 'call.camOff')}</span>
         </button>
         {(!info.guest || info.guest.screenshare) && (
@@ -289,7 +288,7 @@ export function NativeCall({ info, me, title, kind, chat }: {
             <summary className="ctl"><Icon name="more" size={20} /><span>{t('call.more')}</span></summary>
             <div className="menu-list up call-more">
               <div className="section-label" style={{ padding: 0 }}>{t('call.devices')}</div>
-              <AudioDevices />
+              <Devices />
               {info.moderator && people.length > 1 && <>
                 <div className="section-label" style={{ padding: 0 }}>{t('call.manage')}</div>
                 {people.slice(1).map((p) => (

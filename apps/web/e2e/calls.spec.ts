@@ -118,11 +118,15 @@ test('decline with message, LIVE badge and banner, join from the banner', async 
   await expect(arvid.locator('.call-banner')).toBeHidden({ timeout: 10_000 });
 });
 
-test('audio devices: microphone picked in settings is the one the call opens', async ({ browser }) => {
+test('devices: microphone and camera picked in settings are the ones the call opens', async ({ browser }) => {
   const page = await (await browser.newContext({ locale: 'de-DE', permissions: ['camera', 'microphone'] })).newPage();
   await page.addInitScript(() => {
     const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-    navigator.mediaDevices.getUserMedia = (c) => { if (c?.audio) sessionStorage.setItem('gumAudio', JSON.stringify(c.audio)); return gum(c); };
+    navigator.mediaDevices.getUserMedia = (c) => {
+      if (c?.audio) sessionStorage.setItem('gumAudio', JSON.stringify(c.audio));
+      if (c?.video) sessionStorage.setItem('gumVideo', JSON.stringify(c.video));
+      return gum(c);
+    };
   });
   await login(sql, page, 'arvid@m3.example');
   await page.goto('/settings/sounds');
@@ -131,6 +135,10 @@ test('audio devices: microphone picked in settings is the one the call opens', a
   const name = (await mic.locator('option').last().textContent())!;
   await mic.selectOption({ label: name });
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('pc.audio')!).input.name)).toBe(name);
+  const cam = page.getByRole('combobox', { name: 'Kamera' });
+  await expect(cam.locator('option').nth(1)).toBeAttached();
+  const camName = (await cam.locator('option').last().textContent())!;
+  await cam.selectOption({ label: camName });
 
   await sql`update "user" set status = 'active' where email = 'lena@m3.example'`; // /new lists active people only
   await page.goto('/new');
@@ -143,6 +151,9 @@ test('audio devices: microphone picked in settings is the one the call opens', a
   const inCall = page.getByRole('combobox', { name: 'Mikrofon' });
   await expect(inCall.locator('option:checked')).toHaveText(name);
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('gumAudio') ?? '')).toContain(await inCall.inputValue());
+  const camInCall = page.getByRole('combobox', { name: 'Kamera' });
+  await expect(camInCall.locator('option:checked')).toHaveText(camName);
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('gumVideo') ?? '')).toContain(await camInCall.inputValue());
   await page.getByRole('button', { name: 'Verlassen' }).click();
 });
 
@@ -174,6 +185,7 @@ test('Linux desktop app: the app joins the call natively, the page draws people 
         if (cmd === 'call_cam') cam = args.on ? 'TR_cam' : null;
         if (cmd === 'call_share') screen = args.on ? 'TR_screen' : null;
         if (cmd === 'call_frame') return frame();
+        if (cmd === 'call_devices') return { input: [], output: [], camera: [{ id: '/dev/video0', name: 'Laptop' }, { id: '/dev/video2', name: 'USB' }] };
         if (cmd === 'call_data') {
           if (reacted || mic) return []; // after the mute click, so the test sees it float
           reacted = true;
@@ -211,6 +223,10 @@ test('Linux desktop app: the app joins the call natively, the page draws people 
   // My camera: the app films, my tile shows its frames.
   await lena.getByRole('button', { name: 'Kamera', exact: true }).click();
   await expect.poll(() => lena.locator('.tile', { hasText: 'Lena Hoffmann' }).locator('canvas').evaluate((c: HTMLCanvasElement) => c.width)).toBe(320);
+  // Another camera while it films: the app switches, the choice stays for next time.
+  await lena.getByText('Mehr', { exact: true }).click();
+  await lena.getByRole('combobox', { name: 'Kamera' }).selectOption({ label: 'USB' });
+  await lena.getByText('Mehr', { exact: true }).click();
   await lena.getByRole('button', { name: 'Kamera', exact: true }).click();
   await expect(lena.locator('.tile', { hasText: 'Lena Hoffmann' }).locator('canvas')).toHaveCount(0);
   // Screen share: the app captures, the page shows the frames on the stage and allows drawing.
@@ -231,6 +247,7 @@ test('Linux desktop app: the app joins the call natively, the page draws people 
   const sent = await lena.evaluate(() => (window as unknown as { __calls: [string, { topic?: string; on?: boolean }][] }).__calls);
   expect(sent.some(([c, a]) => c === 'call_send' && a.topic === 'reaction')).toBe(true);
   expect(sent.filter(([c]) => c === 'call_cam').map(([, a]) => a.on)).toEqual([true, false]);
+  expect(sent.filter(([c]) => c === 'call_device')).toEqual([['call_device', { camera: '/dev/video2' }]]);
   expect(sent.filter(([c]) => c === 'call_share').map(([, a]) => a.on)).toEqual([true, false]);
   await lena.getByRole('button', { name: 'Verlassen' }).click();
   await expect(lena).not.toHaveURL(/\/call\//);

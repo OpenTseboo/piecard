@@ -1,7 +1,7 @@
 // Native calls for the Linux app: WebKitGTK as distros build it has no WebRTC, so the LiveKit Rust SDK
 // (libwebrtc with the platform audio device) joins the call and the web page only draws the UI.
 // Audio, screen share (PipeWire portal), remote video as JPEG frames for the page, and the data channel
-// (drawing, cursors, reactions), my camera via V4L2. ponytail: first camera, YUYV only; the camera portal
+// (drawing, cursors, reactions), my camera via V4L2. ponytail: YUYV only; the camera portal
 // (Flatpak) and MJPEG-only cameras when someone has one.
 // Commands exist on every platform so one handler list fits all; off Linux they report "unsupported".
 
@@ -43,7 +43,7 @@ pub async fn call_join(app: tauri::AppHandle, url: String, token: String, key: S
     { let _ = (app, url, token, key, input, output); unsupported() }
 }
 
-/// Microphones and speakers: `{ input: [{ id, name }], output: [...] }`.
+/// Microphones, speakers and cameras: `{ input: [{ id, name }], output: [...], camera: [...] }`.
 #[tauri::command]
 pub async fn call_devices() -> R<serde_json::Value> {
     #[cfg(target_os = "linux")]
@@ -52,13 +52,14 @@ pub async fn call_devices() -> R<serde_json::Value> {
     unsupported()
 }
 
-/// Switch microphone and/or speaker of the running call (no call: nothing to switch, the page keeps the choice for the next join).
+/// Switch microphone, speaker and/or camera of the running call (no call: nothing to switch, the page keeps the
+/// choice for the next join). An empty camera means the first one.
 #[tauri::command]
-pub async fn call_device(calls: tauri::State<'_, Calls>, input: Option<String>, output: Option<String>) -> R<()> {
+pub async fn call_device(app: tauri::AppHandle, input: Option<String>, output: Option<String>, camera: Option<String>) -> R<()> {
     #[cfg(target_os = "linux")]
-    return imp::device(&calls, input, output);
+    return imp::device(app, input, output, camera).await;
     #[cfg(not(target_os = "linux"))]
-    { let _ = (calls, input, output); unsupported() }
+    { let _ = (app, input, output, camera); unsupported() }
 }
 
 #[tauri::command]
@@ -112,13 +113,13 @@ pub async fn call_share(app: tauri::AppHandle, on: bool) -> R<()> {
     { let _ = (app, on); unsupported() }
 }
 
-/// Turn my camera on or off.
+/// Turn my camera (`device`: its path, else the first one) on or off.
 #[tauri::command]
-pub async fn call_cam(app: tauri::AppHandle, on: bool) -> R<()> {
+pub async fn call_cam(app: tauri::AppHandle, on: bool, device: Option<String>) -> R<()> {
     #[cfg(target_os = "linux")]
-    return imp::cam(app, on).await;
+    return imp::cam(app, on.then(|| device.unwrap_or_default())).await;
     #[cfg(not(target_os = "linux"))]
-    { let _ = (app, on); unsupported() }
+    { let _ = (app, on, device); unsupported() }
 }
 
 /// A phone keypad tone to the SIP participant (phone rooms only).
@@ -361,14 +362,20 @@ mod imp {
         let a = PlatformAudio::new().map_err(err)?; // the call's own handle while one runs
         let inputs: Vec<_> = a.recording_devices().map(|d| json!({ "id": d.id.as_str(), "name": d.name })).collect();
         let outputs: Vec<_> = a.playout_devices().map(|d| json!({ "id": d.id.as_str(), "name": d.name })).collect();
-        Ok(json!({ "input": inputs, "output": outputs }))
+        let cameras: Vec<_> = cameras().map(|(n, _)| json!({ "id": n.path().to_string_lossy(), "name": n.name().unwrap_or_default() })).collect();
+        Ok(json!({ "input": inputs, "output": outputs, "camera": cameras }))
     }
 
-    pub fn device(calls: &Calls, input: Option<String>, output: Option<String>) -> R<()> {
-        let s = calls.0.lock().unwrap();
-        let Some(l) = s.live.as_ref() else { return Ok(()) };
-        if let Some(i) = input { l.audio.switch_recording_device(&RecordingDeviceId::from_unchecked_guid(&i)).map_err(err)?; }
-        if let Some(o) = output { l.audio.switch_playout_device(&PlayoutDeviceId::from_unchecked_guid(&o)).map_err(err)?; }
+    pub async fn device(app: AppHandle, input: Option<String>, output: Option<String>, camera: Option<String>) -> R<()> {
+        let filming = {
+            let calls = app.state::<Calls>();
+            let s = calls.0.lock().unwrap();
+            let Some(l) = s.live.as_ref() else { return Ok(()) };
+            if let Some(i) = input { l.audio.switch_recording_device(&RecordingDeviceId::from_unchecked_guid(&i)).map_err(err)?; }
+            if let Some(o) = output { l.audio.switch_playout_device(&PlayoutDeviceId::from_unchecked_guid(&o)).map_err(err)?; }
+            l.cam.is_some()
+        };
+        if let (true, Some(c)) = (filming, camera) { cam(app, Some(c)).await?; }
         Ok(())
     }
 
@@ -451,16 +458,19 @@ mod imp {
         });
     }
 
-    pub async fn cam(app: AppHandle, on: bool) -> R<()> {
+    /// `device`: None turns the camera off, an empty path picks the first camera.
+    pub async fn cam(app: AppHandle, device: Option<String>) -> R<()> {
         let calls = app.state::<Calls>();
         let (room, feeds, old) = live(&calls, |l| (l.room.clone(), l.feeds.clone(), l.cam.take()))?;
         if let Some(old) = old {
             old.stop.store(true, Ordering::Relaxed);
             feeds.lock().unwrap().remove(&old.sid.to_string());
             let _ = room.local_participant().unpublish_track(&old.sid).await;
+            // ponytail: the old thread lets go of its camera within a frame; a wait beats an EBUSY on a switch.
+            std::thread::sleep(std::time::Duration::from_millis(200));
         }
-        if on {
-            let (dev, w, h, stride) = camera()?;
+        if let Some(path) = device {
+            let (dev, w, h, stride) = camera(&path)?;
             let src = NativeVideoSource::new(VideoResolution { width: w, height: h }, false);
             let track = LocalVideoTrack::create_video_track("camera", RtcVideoSource::Native(src.clone()));
             let opts = TrackPublishOptions { source: TrackSource::Camera, ..Default::default() };
@@ -474,14 +484,23 @@ mod imp {
         Ok(())
     }
 
-    /// The first video capture device that gives YUYV (every UVC webcam does); 640x480 or what it offers instead.
-    fn camera() -> R<(v4l::Device, u32, u32, u32)> {
-        use v4l::video::Capture;
+    /// Video capture devices (not the metadata nodes beside them), in /dev/video order.
+    fn cameras() -> impl Iterator<Item = (v4l::context::Node, v4l::Device)> {
         let mut nodes = v4l::context::enum_devices();
         nodes.sort_by_key(|n| n.index());
-        for n in nodes {
-            let Ok(dev) = v4l::Device::with_path(n.path()) else { continue };
-            if !dev.query_caps().is_ok_and(|c| c.capabilities.contains(v4l::capability::Flags::VIDEO_CAPTURE)) { continue }
+        nodes.into_iter().filter_map(|n| {
+            let dev = v4l::Device::with_path(n.path()).ok()?;
+            dev.query_caps().ok()?.capabilities.contains(v4l::capability::Flags::VIDEO_CAPTURE).then_some((n, dev))
+        })
+    }
+
+    /// The chosen camera (a path; gone or empty: the first one that works) in YUYV (every UVC webcam does),
+    /// 640x480 or what it offers instead.
+    fn camera(path: &str) -> R<(v4l::Device, u32, u32, u32)> {
+        use v4l::video::Capture;
+        let mut all: Vec<_> = cameras().collect();
+        if let Some(i) = all.iter().position(|(n, _)| n.path().to_str() == Some(path)) { all.swap(0, i); } // ponytail: swap, the rest's order hardly matters
+        for (_, dev) in all {
             let Ok(mut f) = dev.format() else { continue };
             (f.width, f.height, f.fourcc) = (640, 480, v4l::FourCC::new(b"YUYV"));
             match dev.set_format(&f) {
@@ -515,7 +534,7 @@ mod imp {
                 }
             };
             if failed && !stop.load(Ordering::Relaxed) {
-                tauri::async_runtime::spawn(async move { let _ = cam(app, false).await; });
+                tauri::async_runtime::spawn(async move { let _ = cam(app, None).await; });
             }
         });
     }

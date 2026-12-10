@@ -3298,7 +3298,7 @@ dependencies = [
 
 [[package]]
 name = "piecard-desktop"
-version = "1.0.14"
+version = "1.0.15"
 dependencies = [
  "futures-util",
  "gtk",
