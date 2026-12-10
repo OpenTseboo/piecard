@@ -43,7 +43,7 @@ export function Sidebar({ workspaceName, me, items: initial, canCreate, phoneMis
     });
   });
 
-  const section = (label: string, list: Conv[]) => list.length > 0 && (
+  const section = (label: string, list: Conv[], extra?: React.ReactNode) => (list.length > 0 || !!extra) && (
     <div>
       <div className="section-label">{label}</div>
       {list.map((c) => {
@@ -70,6 +70,7 @@ export function Sidebar({ workspaceName, me, items: initial, canCreate, phoneMis
           </Link>
         );
       })}
+      {extra}
     </div>
   );
 
@@ -95,10 +96,14 @@ export function Sidebar({ workspaceName, me, items: initial, canCreate, phoneMis
             {missed > 0 && <span className="badge" aria-label={t('phone.missedCount', { n: missed })}>{missed}</span>}
           </Link>
         )}
-        {section(t('sidebar.dms'), items.filter((c) => c.kind === 'dm' || c.kind === 'group_dm'))}
+        {section(t('sidebar.dms'), items.filter((c) => c.kind === 'dm' || c.kind === 'group_dm'), canCreate && (
+          <Link href="/new" className="nav-item faint" aria-current={path === '/new' ? 'page' : undefined}>
+            <span className="nav-icon"><Icon name="plus" /></span><span className="grow nav-title">{t('sidebar.newDm')}</span>
+          </Link>
+        ))}
         {section(t('sidebar.groups'), items.filter((c) => c.kind === 'group'))}
         {section(t('sidebar.guests'), items.filter((c) => c.kind === 'guest_room'))}
-        {!items.length && <p className="faint" style={{ padding: '0 10px' }}>{t('sidebar.empty')}</p>}
+        {!items.length && !canCreate && <p className="faint" style={{ padding: '0 10px' }}>{t('sidebar.empty')}</p>}
       </nav>
     </aside>
   );

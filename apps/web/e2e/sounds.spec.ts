@@ -103,7 +103,7 @@ test('message sound plays in the open chat when the window is not focused; menus
   await tom.keyboard.press('Escape');
   await expect(tom.locator('.menu-list.acct')).toBeHidden();
 
-  await tom.goto('/new');
+  await tom.getByRole('link', { name: 'Neue Direktnachricht' }).click();
   await tom.getByLabel(/Lena Hoffmann/).check();
   await tom.getByRole('button', { name: 'Starten' }).click();
   await expect(tom.getByLabel('Nachricht an Lena Hoffmann')).toBeVisible();
