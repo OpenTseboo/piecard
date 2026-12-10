@@ -58,6 +58,15 @@ export function canChangeAccount(actor: Account, target: Account, action: Accoun
   return null;
 }
 
+// Full edit form: role and status changes follow the row-menu rules; leaving "active" counts as disabling.
+export function canEditAccount(actor: Account, target: Account, next: { role: 'admin' | 'member'; status: Account['status'] }, activeAdmins: number, hasPassword: boolean): string | null {
+  const checks: AccountAction[] = ['make_admin']; // plain admin check
+  if (target.role === 'admin' && next.role === 'member') checks.push('make_member');
+  if (target.status === 'active' && next.status !== 'active') checks.push('disable');
+  for (const a of checks) { const e = canChangeAccount(actor, target, a, activeAdmins); if (e) return e; }
+  return next.status === 'active' && !hasPassword ? 'no_password' : null;
+}
+
 // CSV import: "name,email[,role]" per line, comma or semicolon (German Excel). Header line optional.
 // ponytail: no quoted fields; names with commas need semicolons.
 export function parseAccountsCsv(text: string): { name: string; email: string; role: 'admin' | 'member' }[] {

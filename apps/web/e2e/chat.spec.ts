@@ -119,6 +119,20 @@ test('admin creates an account, both chat in real time', async ({ browser }) => 
   await expect(admin.getByRole('row', { name: /Lena Hoffmann/ })).toContainText('Deaktiviert');
   await expect(lena).toHaveURL(/\/login/);
 
+  // The edit form changes everything at once: status back to active, role, company, a new password
+  await admin.getByLabel('Lena Hoffmann bearbeiten').click();
+  await admin.locator('select[name=status]').selectOption('active');
+  await admin.locator('select[name=role]').selectOption('admin');
+  await admin.getByLabel('Firma').fill('Hoffmann GmbH');
+  await admin.getByLabel(/Neues Passwort/).fill('lena-neu-12345');
+  await admin.getByRole('button', { name: 'Speichern' }).click();
+  await expect(admin.getByText('Erledigt.')).toBeVisible();
+  const lenaRow = admin.getByRole('row', { name: /Lena Hoffmann/ });
+  await expect(lenaRow).toContainText('Aktiv');
+  await expect(lenaRow).toContainText('Admin');
+  expect((await sql`select company, role, status from "user" where email = 'lena.h@e2e.example'`)[0])
+    .toEqual({ company: 'Hoffmann GmbH', role: 'admin', status: 'active' });
+
   // Profile: wrong current password is refused, a new one signs out other devices
   const second = await (await browser.newContext({ locale: 'de-DE' })).newPage();
   await second.goto(await inviteLink('arvid@e2e.example', 'magic')); // a new password via invite would sign out the first device

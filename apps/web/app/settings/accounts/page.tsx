@@ -111,7 +111,8 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
                       : ago(u.lastActiveAt, locale)}</td>
                     <td>
                       {off ? (
-                        <form action={accountAction}><input type="hidden" name="userId" value={u.id} /><button className="btn small" name="action" value="enable">{t('accounts.reactivate')}</button></form>
+                        <form className="row" style={{ gap: 6 }} action={accountAction}><input type="hidden" name="userId" value={u.id} /><button className="btn small" name="action" value="enable">{t('accounts.reactivate')}</button>
+                          <Link className="icon-btn" href={href({ edit: u.id })} aria-label={t('accounts.editFor', { name: u.name })}><Icon name="edit" /></Link></form>
                       ) : u.id === me.id ? (
                         <Link className="icon-btn" href={href({ edit: u.id })} aria-label={t('accounts.editFor', { name: u.name })}><Icon name="edit" /></Link>
                       ) : (
@@ -148,6 +149,22 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
               <input type="hidden" name="userId" value={editing.id} />
               <label className="field">{t('accounts.name')}<input name="name" required maxLength={80} defaultValue={editing.name} /></label>
               <label className="field">{t('accounts.email')}<input name="email" type="email" required defaultValue={editing.email} /></label>
+              <label className="field">{t('accounts.company')}<input name="company" maxLength={80} defaultValue={editing.company ?? ''} /></label>
+              <label className="field">{t('accounts.statusText')}<input name="statusText" maxLength={80} defaultValue={editing.statusText ?? ''} /></label>
+              <label className="field">{t('accounts.role')}
+                <select name="role" defaultValue={editing.role}><option value="member">{t('common.member')}</option><option value="admin">{t('common.admin')}</option></select>
+              </label>
+              <label className="field">{t('accounts.colStatus')}
+                <select name="status" defaultValue={editing.status}>
+                  <option value="active">{t('accounts.active')}</option>
+                  <option value="invited">{t('accounts.invited')}</option>
+                  <option value="disabled">{t('accounts.disabled')}</option>
+                </select>
+              </label>
+              <label className="field">{t('accounts.newPassword')}<input name="password" type="password" autoComplete="new-password" minLength={10} /></label>
+              <label className="check"><input type="checkbox" name="totpRequired" defaultChecked={editing.totpRequired} />{t('accounts.totpRequired')}</label>
+              {editing.totpSecret && <label className="check"><input type="checkbox" name="resetTotp" />{t('accounts.resetTotp')}</label>}
+              <label className="check"><input type="checkbox" name="readReceipts" defaultChecked={editing.readReceipts} />{t('accounts.readReceipts')}</label>
               <span className="muted" style={{ fontSize: 13 }}>{t('accounts.editHint')}</span>
               <button className="btn primary" style={{ height: 42 }}>{t('accounts.save')}</button>
             </form>

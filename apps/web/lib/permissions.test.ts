@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canAddMembers, canChangeAccount, canCreateConversation, canInviteGuests, canModerateCall, canEditRoom, canRead, canStartCall, kindFor, parseAccountsCsv, validateNewConversation } from './permissions.ts';
+import { canAddMembers, canChangeAccount, canCreateConversation, canEditAccount, canInviteGuests, canModerateCall, canEditRoom, canRead, canStartCall, kindFor, parseAccountsCsv, validateNewConversation } from './permissions.ts';
 
 const member = { wsRole: 'member', roomRole: 'member' } as const;
 const roomAdmin = { wsRole: 'member', roomRole: 'admin' } as const;
@@ -56,6 +56,20 @@ test('account changes', () => {
   assert.equal(canChangeAccount(admin, other, 'logout', 2), null);
   assert.equal(canChangeAccount(admin, other, 'reset_password', 2), null);
   assert.equal(canChangeAccount(admin, invited, 'reset_password', 2), 'not_active');
+});
+
+test('full account edit', () => {
+  const admin = { id: 'a', role: 'admin', status: 'active' } as const;
+  const other = { id: 'b', role: 'admin', status: 'active' } as const;
+  const invited = { id: 'c', role: 'member', status: 'invited' } as const;
+  assert.equal(canEditAccount(admin, other, { role: 'member', status: 'active' }, 1, true), 'last_admin');
+  assert.equal(canEditAccount(admin, other, { role: 'admin', status: 'invited' }, 1, true), 'last_admin');
+  assert.equal(canEditAccount(admin, other, { role: 'member', status: 'disabled' }, 2, true), null);
+  assert.equal(canEditAccount(admin, admin, { role: 'admin', status: 'disabled' }, 2, true), 'not_on_self');
+  assert.equal(canEditAccount(admin, admin, { role: 'admin', status: 'active' }, 1, true), null);
+  assert.equal(canEditAccount(admin, invited, { role: 'member', status: 'active' }, 1, false), 'no_password');
+  assert.equal(canEditAccount(admin, invited, { role: 'admin', status: 'active' }, 1, true), null);
+  assert.equal(canEditAccount({ ...invited, status: 'active' }, other, { role: 'admin', status: 'active' }, 2, true), 'forbidden');
 });
 
 test('csv import', () => {

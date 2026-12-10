@@ -1,13 +1,13 @@
 'use server';
 import { and, count, eq, inArray, ne, notLike } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
-import { DAY, issueToken, requireAdmin } from '@/lib/auth';
+import { DAY, hashPassword, issueToken, requireAdmin } from '@/lib/auth';
 import { DELETED_EMAIL } from '@/lib/cleanup';
 import { withTenant, type Tx } from '@/lib/db';
 import type { T } from '@/lib/i18n';
 import { getT } from '@/lib/i18n-server';
 import { sendMail } from '@/lib/mail';
-import { canChangeAccount, parseAccountsCsv, type AccountAction } from '@/lib/permissions';
+import { canChangeAccount, canEditAccount, parseAccountsCsv, type AccountAction } from '@/lib/permissions';
 import { publish } from '@/lib/redis';
 import { authToken, conversation, participant, user } from '@/lib/schema';
 import { origin } from '@/lib/tenant';
@@ -95,20 +95,46 @@ export async function accountAction(form: FormData) {
   redirect(`/settings/accounts?msg=${result ? `error.${result}` : 'done'}`);
 }
 
-// Name and e-mail; role, status and 2FA stay in the row menu. Admins may edit their own account too.
+// Everything an admin may change in one form. Role and status follow the row-menu rules (canEditAccount).
+// A password set here makes the account usable right away, without an invite mail.
 export async function editAccount(form: FormData) {
-  const { workspace: ws } = await requireAdmin();
+  const { user: me, workspace: ws } = await requireAdmin();
   const id = String(form.get('userId'));
+  const back = (msg: string) => redirect(`/settings/accounts?edit=${id}&msg=${msg}`);
   const name = String(form.get('name') ?? '').trim().slice(0, 80);
   const email = String(form.get('email') ?? '').trim().toLowerCase();
-  if (!name || !EMAIL.test(email)) redirect(`/settings/accounts?edit=${id}&msg=error.invalid`);
+  const password = String(form.get('password') ?? '');
+  if (!name || !EMAIL.test(email)) back('error.invalid');
+  if (password && password.length < 10) back('error.short_password');
+  const next = {
+    role: form.get('role') === 'admin' ? 'admin' : 'member',
+    status: (['invited', 'active', 'disabled'] as const).find((s) => s === form.get('status')) ?? 'invited',
+  } as const;
+  const opt = (k: string) => String(form.get(k) ?? '').trim().slice(0, 80) || null;
   const result = await withTenant(ws.id, async (tx) => {
-    const [target] = await tx.select({ id: user.id }).from(user).where(and(eq(user.id, id), ne(user.role, 'guest'), notLike(user.email, DELETED_EMAIL)));
+    const [target] = await tx.select().from(user).where(and(eq(user.id, id), ne(user.role, 'guest'), notLike(user.email, DELETED_EMAIL)));
     if (!target) return 'error.forbidden';
     const [taken] = await tx.select({ id: user.id }).from(user).where(and(eq(user.email, email), ne(user.id, id)));
     if (taken) return 'exists';
-    await tx.update(user).set({ name, email }).where(eq(user.id, id));
-    return null;
+    const [{ n }] = await tx.select({ n: count() }).from(user).where(and(eq(user.role, 'admin'), eq(user.status, 'active')));
+    const err = canEditAccount(me, target, next, n, !!(password || target.passwordHash));
+    if (err) return `error.${err}`;
+    const statusText = opt('statusText');
+    await tx.update(user).set({
+      name, email, ...next, statusText,
+      company: opt('company'),
+      totpRequired: form.get('totpRequired') === 'on',
+      readReceipts: form.get('readReceipts') === 'on',
+      ...(statusText ? {} : { statusUntil: null }),
+      ...(form.get('resetTotp') === 'on' ? { totpSecret: null } : {}),
+      ...(password ? { passwordHash: await hashPassword(password) } : {}),
+    }).where(eq(user.id, id));
+    // Disabling ends all sessions and open links; a new password voids pending set-password links.
+    if (next.status === 'disabled' && target.status !== 'disabled') await tx.delete(authToken).where(eq(authToken.userId, id));
+    else if (password) await tx.delete(authToken).where(and(eq(authToken.userId, id), inArray(authToken.kind, ['invite', 'magic'])));
+    return next.status === 'disabled' && target.status !== 'disabled' ? 'logout' : null;
   });
-  redirect(result ? `/settings/accounts?edit=${id}&msg=${result}` : '/settings/accounts?msg=done');
+  if (result === 'logout') await publish(ws.id, [id], { type: 'logout' });
+  if (result && result !== 'logout') back(result);
+  redirect('/settings/accounts?msg=done');
 }
