@@ -1,13 +1,13 @@
 import { redirect } from 'next/navigation';
 import { eq, inArray } from 'drizzle-orm';
 import { Logo } from '@/components/ui';
-import { getSession, sessionAccount } from '@/lib/auth';
+import { getSession, sessionAccount, clientIp } from '@/lib/auth';
 import { isParticipant } from '@/lib/chat';
 import { withTenant } from '@/lib/db';
 import { canJoinNow, runningCall } from '@/lib/guests';
 import { getT } from '@/lib/i18n-server';
 import { linkUsable, parseLinkPath, tokenHash } from '@/lib/invites';
-import { clientIp, rateLimited } from '@/lib/redis';
+import { rateLimited } from '@/lib/redis';
 import { conversation, inviteLink, user } from '@/lib/schema';
 import { getWorkspace } from '@/lib/tenant';
 import { GuestJoin } from './GuestJoin';

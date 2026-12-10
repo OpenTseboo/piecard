@@ -1,5 +1,4 @@
 import { createHmac } from 'node:crypto';
-import { headers } from 'next/headers.js'; // .js: lets node --test load this file
 import { createClient } from 'redis';
 import type { CallDto } from './calls';
 import type { PhoneCallDto } from './phone-types';
@@ -78,5 +77,3 @@ export async function rateLimited(key: string, max: number, windowSec: number) {
   if (n === 1) await r.expire(k, windowSec);
   return n > max;
 }
-
-export const clientIp = async () => (await headers()).get('x-forwarded-for')?.split(',')[0].trim() ?? 'local';

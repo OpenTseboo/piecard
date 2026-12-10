@@ -1,11 +1,11 @@
 'use server';
 import { and, eq } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
-import { DAY, issueToken, needsMfa, startSession, verifyPassword } from '@/lib/auth';
+import { DAY, issueToken, needsMfa, startSession, verifyPassword, clientIp } from '@/lib/auth';
 import { withTenant } from '@/lib/db';
 import { getT } from '@/lib/i18n-server';
 import { sendMail } from '@/lib/mail';
-import { clientIp, rateLimited } from '@/lib/redis';
+import { rateLimited } from '@/lib/redis';
 import { user } from '@/lib/schema';
 import { getWorkspace, origin } from '@/lib/tenant';
 

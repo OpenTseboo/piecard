@@ -1,13 +1,13 @@
 'use server';
 import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
-import { DAY, endSession, issueToken, sessionAccount, startSession, verifyPassword } from '@/lib/auth';
+import { DAY, endSession, issueToken, sessionAccount, startSession, verifyPassword, clientIp } from '@/lib/auth';
 import { memberIds } from '@/lib/calls';
 import { withTenant } from '@/lib/db';
 import { admit, canJoinNow, disableGuests, KNOCK_MS, linkName, roomTitle, runningCall } from '@/lib/guests';
 import { getT } from '@/lib/i18n-server';
 import { linkUsable, tokenHash, validName } from '@/lib/invites';
 import { sendMail } from '@/lib/mail';
-import { clientIp, publish, rateLimited } from '@/lib/redis';
+import { publish, rateLimited } from '@/lib/redis';
 import { inviteLink, user } from '@/lib/schema';
 import { getWorkspace, origin } from '@/lib/tenant';
 

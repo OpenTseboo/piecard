@@ -100,3 +100,5 @@ export async function requireAdmin() {
   if (s.user.role !== 'admin') notFound();
   return s;
 }
+
+export const clientIp = async () => (await headers()).get('x-forwarded-for')?.split(',')[0].trim() ?? 'local';

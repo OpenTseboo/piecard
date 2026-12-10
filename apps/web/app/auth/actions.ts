@@ -1,10 +1,10 @@
 'use server';
 import { eq } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
-import { endSession, findToken, getSession, hashPassword, needsMfa, startSession } from '@/lib/auth';
+import { endSession, findToken, getSession, hashPassword, needsMfa, startSession, clientIp } from '@/lib/auth';
 import { withTenant } from '@/lib/db';
 import { getT } from '@/lib/i18n-server';
-import { clientIp, rateLimited } from '@/lib/redis';
+import { rateLimited } from '@/lib/redis';
 import { authToken, user } from '@/lib/schema';
 import { getWorkspace } from '@/lib/tenant';
 import { verifyTotp } from '@/lib/totp';
