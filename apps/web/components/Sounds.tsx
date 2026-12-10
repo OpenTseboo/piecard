@@ -73,10 +73,10 @@ export function SoundsProvider({ sounds, tones, status, reminders, me, convs, ch
     const timers = reminders.map((r) => [r, Date.parse(r.at) - Date.now()] as const).filter(([, ms]) => ms > 0 && ms < 2 ** 31 - 1)
       .map(([r, ms]) => setTimeout(() => {
         setNow(Date.now());
-        const title = t('later.notify', { name: r.author });
+        const title = t(r.phoneCallId ? 'later.notifyCall' : 'later.notify', { name: r.author });
         toast(title);
         if (!inDnd(sounds, new Date())) playMessageSound(sounds.messageSound);
-        notify(title, plain(r.text).slice(0, 200), `later-${r.messageId}`, () => router.push(r.href));
+        notify(title, plain(r.text).slice(0, 200), `later-${r.messageId ?? r.phoneCallId}`, () => router.push(r.href));
       }, ms));
     return () => timers.forEach(clearTimeout);
   }, [reminders, sounds, t, router]);

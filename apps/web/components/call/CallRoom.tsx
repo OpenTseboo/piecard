@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { releaseAfterCall } from '@/app/(app)/later';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
@@ -68,7 +69,7 @@ export function CallRoom({ info, me, title, kind, video, chat }: {
     const beat = () => localStorage.setItem('pc.inCall', String(Date.now()));
     beat();
     const i = setInterval(beat, 5000);
-    return () => { clearInterval(i); localStorage.removeItem('pc.inCall'); };
+    return () => { clearInterval(i); localStorage.removeItem('pc.inCall'); releaseAfterCall().catch(() => {}); }; // my call ended: "after the call" reminders fall due
   }, []);
   // Call-only guests have nothing to go back to.
   const exit = info.guest && !info.guest.room ? '/j/done' : `/c/${info.conversationId}`;

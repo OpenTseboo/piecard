@@ -270,3 +270,21 @@ test('save an unknown number as contact', async ({ page }) => {
   await expect(list.getByText('Rita Neu').first()).toBeVisible();
   await expect(list.getByText('+4930123456')).toHaveCount(0);
 });
+
+test('decline and remind', async ({ page }) => {
+  const account = await arvidWithAccount(page);
+  await page.goto('/');
+  const chan = 'PJSIP/remind-' + Date.now();
+  await expect.poll(() => post(page, '/api/sip/incoming', { account, from: '+4922147100552', chan }), { timeout: 15_000 }).toBe('ring');
+  await popup(page).getByRole('button', { name: 'Ablehnen und erinnern' }).click();
+  await popup(page).getByRole('button', { name: 'In 15 Min' }).click();
+  await expect(popup(page)).toBeHidden();
+  await expect.poll(() => callRow(chan)).toBe('declined');
+  await page.goto('/later');
+  await expect(page.getByText('Zurückrufen: Bernd Kaiser')).toBeVisible();
+  const [r] = await sql`select at from reminder where phone_call_id = (select id from phone_call where channel = ${chan})`;
+  expect(r.at.getTime() - Date.now()).toBeGreaterThan(14 * 60_000);
+  await page.getByRole('button', { name: 'Anrufen' }).click();
+  await expect(page).toHaveURL(/\/phone\/call\//);
+  expect(await sql`select 1 from phone_call where direction = 'out' and remote = '+4922147100552' and started_at > now() - interval '1 minute'`).toHaveLength(1);
+});

@@ -1,6 +1,7 @@
 'use client';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { remindCallback } from '@/app/(app)/later';
 import { answerPhone, declinePhone } from '@/app/(app)/phone';
 import type { RtEvent } from '@/lib/redis';
 import { desktop, inDesktop } from '@/lib/desktop';
@@ -35,13 +36,14 @@ export function PhoneIncoming() {
   const path = usePathname();
   const [ring, setRing] = useState<Ring | null>(null);
   const [muted, setMuted] = useState(false);
+  const [remind, setRemind] = useState(false);
   const accept = useRef<HTMLButtonElement>(null);
   const { sounds, tones } = useSounds();
 
   useRealtime((e) => {
     if (e.type === 'phoneRing') {
       const r = phoneRing(sounds, e.contact, new Date(), { lastRing: lastRing(e.call.remote), inCall: path.startsWith('/phone/call/') || Date.now() - Number(localStorage.getItem('pc.inCall')) < 15_000 });
-      setRing({ ...e, ...r }); setMuted(false);
+      setRing({ ...e, ...r }); setMuted(false); setRemind(false);
     }
     if (e.type === 'phoneRingStop' && ring?.call.id === e.id) setRing(null);
   });
@@ -65,6 +67,13 @@ export function PhoneIncoming() {
     router.push(`/phone/call/${id}`);
   };
   const decline = () => { setRing(null); declinePhone(ring!.call.id).catch(() => {}); };
+  // Declines (remindCallback does it on the server, so the ringing stops everywhere) and creates the callback reminder.
+  const later = (when: 'in15' | 'afterCall' | 'evening') => {
+    const id = ring!.call.id;
+    setRing(null);
+    const d = new Date(); d.setHours(18, 0, 0, 0); if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1); // 18:00 device time
+    remindCallback(id, when, d.toISOString()).catch(() => toast(t('common.saveFailed'), true));
+  };
   // Desktop app: while it is in the background, a small popup on top in the screen corner (apps/desktop, /ring).
   const act = useRef({ answer, decline }); act.current = { answer, decline };
   useEffect(() => {
@@ -109,6 +118,11 @@ export function PhoneIncoming() {
         <button type="button" className="btn-call danger" onClick={decline}><Icon name="phoneOff" />{t('incoming.decline')}</button>
         <button type="button" className="btn-call live" ref={accept} onClick={answer}><Icon name="phone" />{t('incoming.accept')}</button>
       </div>
+      {remind ? (
+        <div className="row" style={{ alignSelf: 'stretch', gap: 8 }}>
+          {(['in15', 'afterCall', 'evening'] as const).map((w) => <button key={w} type="button" className="btn small grow" onClick={() => later(w)}>{t(`incoming.${w}`)}</button>)}
+        </div>
+      ) : <button type="button" className="btn small" style={{ alignSelf: 'center' }} onClick={() => setRemind(true)}>{t('incoming.remind')}</button>}
     </div>
   );
 }
