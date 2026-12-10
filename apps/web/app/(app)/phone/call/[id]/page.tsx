@@ -23,5 +23,5 @@ export default async function PhoneCallPage({ params }: { params: Promise<{ id: 
     </main>
   );
   const { call } = row;
-  return <PhoneCall id={id} remote={call.remote} name={row.name} company={row.company} since={(call.answeredAt ?? call.startedAt).toISOString()} />;
+  return <PhoneCall id={id} remote={call.remote} name={row.name} company={row.company} outgoing={call.direction === 'out'} answeredAt={call.answeredAt?.toISOString() ?? null} />;
 }

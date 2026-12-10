@@ -1,12 +1,13 @@
 'use server';
-import { eq } from 'drizzle-orm';
+import { and, desc, eq, gt, lt } from 'drizzle-orm';
 import { requireUser } from '@/lib/auth';
 import { withTenant } from '@/lib/db';
 import { audit } from '@/lib/guests';
 import { answer, decline, dial, hangup, type DialResult } from '@/lib/phone-calls';
 import { checkSipInput } from '@/lib/phone';
 import { sealPassword, registrationState, removeAccount, writeAccount } from '@/lib/sip';
-import { sipAccount, workspace } from '@/lib/schema';
+import type { PhoneCallDto } from '@/lib/phone-types';
+import { phoneCall, phoneContact, sipAccount, user, workspace } from '@/lib/schema';
 
 export type SipAccountDto = Omit<typeof sipAccount.$inferSelect, 'password' | 'workspaceId' | 'userId' | 'createdAt'> & { hasPassword: true };
 export type SipAccountInput = {
@@ -110,6 +111,35 @@ export async function declinePhone(id: string): Promise<void> {
 export async function hangupPhone(id: string): Promise<void> {
   const { user: me, workspace: ws } = await allowed();
   return hangup(ws.id, me.id, id);
+}
+
+export type PhoneCallRow = PhoneCallDto & { contactName: string | null };
+
+// Newest first, 50 per page; `before` is the startedAt of the last row of the previous page.
+export async function listPhoneCalls(filter: 'all' | 'missed', before?: string): Promise<PhoneCallRow[]> {
+  const { user: me, workspace: ws } = await allowed();
+  const cursor = before && !Number.isNaN(Date.parse(before)) ? new Date(before) : undefined;
+  const rows = await withTenant(ws.id, (tx) => tx.select({ c: phoneCall, name: phoneContact.name }).from(phoneCall)
+    .leftJoin(phoneContact, eq(phoneContact.id, phoneCall.contactId))
+    .where(and(eq(phoneCall.userId, me.id), filter === 'missed' ? eq(phoneCall.status, 'missed') : undefined, cursor ? lt(phoneCall.startedAt, cursor) : undefined))
+    .orderBy(desc(phoneCall.startedAt)).limit(50));
+  return rows.map(({ c, name }) => ({
+    id: c.id, direction: c.direction, remote: c.remote, status: c.status, startedAt: c.startedAt.toISOString(),
+    answeredAt: c.answeredAt?.toISOString() ?? null, endedAt: c.endedAt?.toISOString() ?? null, contactId: c.contactId, contactName: name,
+  }));
+}
+
+export async function markPhoneSeen(): Promise<void> {
+  const { user: me, workspace: ws } = await allowed();
+  await withTenant(ws.id, (tx) => tx.update(user).set({ phoneSeenAt: new Date() }).where(eq(user.id, me.id)));
+}
+
+// Missed incoming calls since the user last opened the phone page.
+export async function missedCount(): Promise<number> {
+  const { user: me, workspace: ws } = await allowed();
+  const seen = me.phoneSeenAt;
+  return (await withTenant(ws.id, (tx) => tx.select({ id: phoneCall.id }).from(phoneCall)
+    .where(and(eq(phoneCall.userId, me.id), eq(phoneCall.status, 'missed'), seen ? gt(phoneCall.startedAt, seen) : undefined)))).length;
 }
 
 export async function setPhoneWorkspace(on: boolean): Promise<void> {

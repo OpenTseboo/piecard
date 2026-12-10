@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blockedDestination, findContact, normalizeNumber, parseVcards } from './phone.ts';
+import { blockedDestination, findContact, matchContact, normalizeNumber, parseVcards } from './phone.ts';
 
 test('normalize variants', () => {
   for (const raw of ['0221 4710-552', '+49 (0)221 4710552', '0049 221 4710552', '+492214710552']) {
@@ -60,4 +60,13 @@ test('checkSipInput rejects control characters and bad hosts', async () => {
   for (const bad of [{ username: 'a\nb' }, { displayName: 'a\x01b' }, { password: 'pw\r\n[x]' }, { server: 'a b' }, { domain: 'x\ty' }, { number: 'abc' }]) {
     assert.equal(checkSipInput({ ...ok, ...bad }), null, JSON.stringify(bad));
   }
+});
+
+test('matchContact matches the typed prefix of a number', () => {
+  const list = [{ name: 'Bernd', numbers: [{ number: '+4922147100552' }] }];
+  assert.equal(matchContact(list, '0221 4710')?.number, '+4922147100552');
+  assert.equal(matchContact(list, '+49 221 4710 0552')?.contact.name, 'Bernd');
+  assert.equal(matchContact(list, '022'), undefined); // too short
+  assert.equal(matchContact(list, '0171 123'), undefined);
+  assert.equal(matchContact(list, '*31#'), undefined);
 });

@@ -34,13 +34,14 @@ function setup(o: { online?: boolean; phone?: boolean; allDevices?: boolean; pre
   };
   return { deps, rows, amis, events, rooms, sips };
 }
+const statuses = (events: { to: string[]; event: any }[]) => events.filter((e) => e.event.type === 'phoneCall').map((e) => e.event.call.status);
 const p = { account: 'acc', from: '+49221470', chan: 'PJSIP/x-1' };
 
 test('incoming busy when offline', async () => {
   const t = setup({ online: false });
   assert.equal(await incoming(p, t.deps), 'busy');
   assert.equal(t.rows[0].status, 'missed');
-  assert.equal(t.events.length, 0);
+  assert.deepEqual(statuses(t.events), ['missed']); // the badge and history hear about it, nobody rings
 });
 
 test('incoming rings online user', async () => {
@@ -242,4 +243,38 @@ test('dial marks the row failed when the room cannot be created', async () => {
   const t = setup({ roomFails: true });
   await assert.rejects(dial('w', 'u', '+49221470', t.deps), /lk down/);
   assert.equal(t.rows[0].status, 'failed');
+});
+
+test('phoneCall event on every status change, to the owner only', async () => {
+  const t = setup();
+  await incoming(p, t.deps);
+  await answer('w', 'u', 'call0', t.deps);
+  await ended('PJSIP/x-1', 16, t.deps);
+  await incoming({ ...p, chan: 'PJSIP/x-2' }, t.deps);
+  await decline('w', 'u', 'call1', t.deps);
+  await incoming({ ...p, chan: 'PJSIP/x-3' }, t.deps);
+  await ended('PJSIP/x-3', 19, t.deps);
+  await ended('PJSIP/x-3', 19, t.deps); // idempotent: no second event
+  assert.deepEqual(statuses(t.events), ['answered', 'ended', 'declined', 'missed']);
+  assert.ok(t.events.filter((e) => e.event.type === 'phoneCall').every((e) => e.to.join() === 'u'));
+  assert.equal(t.events.filter((e) => e.event.type === 'phoneCall').at(-1)!.event.call.id, 'call2');
+});
+
+test('phoneCall events for webhook end, hangup and outgoing answer', async () => {
+  const a = setup();
+  await incoming(p, a.deps);
+  await answer('w', 'u', 'call0', a.deps);
+  await syncPhone('w', 'call0', 'participant_left', 'sip_1', a.deps);
+  assert.deepEqual(statuses(a.events), ['answered', 'ended']);
+  const o = setup();
+  await dial('w', 'u', '+49221470', o.deps);
+  await flush();
+  assert.deepEqual(statuses(o.events), ['answered']);
+  assert.ok(o.events[0].event.call.answeredAt);
+  await hangup('w', 'u', 'call0', o.deps);
+  assert.deepEqual(statuses(o.events), ['answered', 'ended']);
+  const r = setup({ sipHangs: true });
+  await dial('w', 'u', '+49221470', r.deps);
+  await hangup('w', 'u', 'call0', r.deps);
+  assert.deepEqual(statuses(r.events), ['failed']);
 });

@@ -5,17 +5,27 @@ export type ContactInput = {
   numbers: { number: string; label: string }[];
 };
 
-/** E.164 or null (service codes, letters, empty, too short/long). */
-export function normalizeNumber(raw: string, country = '49'): string | null {
+function e164Of(raw: string, country: string): string | null {
   const s = raw.trim().replace(/\(0\)/g, '');
   if (!s || /[^\d\s+()\-./]/.test(s)) return null;
   const d = s.replace(/\D/g, '');
-  let e164: string;
-  if (s.startsWith('+')) e164 = '+' + d;
-  else if (d.startsWith('00')) e164 = '+' + d.slice(2);
-  else if (d.startsWith('0')) e164 = '+' + country + d.slice(1);
-  else return null; // ponytail: bare local numbers are ambiguous, rejected
-  return /^\+[1-9]\d{6,14}$/.test(e164) ? e164 : null;
+  if (s.startsWith('+')) return '+' + d;
+  if (d.startsWith('00')) return '+' + d.slice(2);
+  if (d.startsWith('0')) return '+' + country + d.slice(1);
+  return null; // ponytail: bare local numbers are ambiguous, rejected
+}
+
+/** E.164 or null (service codes, letters, empty, too short/long). */
+export function normalizeNumber(raw: string, country = '49'): string | null {
+  const e164 = e164Of(raw, country);
+  return e164 && /^\+[1-9]\d{6,14}$/.test(e164) ? e164 : null;
+}
+
+/** First contact with a number that starts with what is typed so far (dialpad live match, at least 4 digits). */
+export function matchContact<T extends { numbers: { number: string }[] }>(list: T[], typed: string): { contact: T; number: string } | undefined {
+  const p = e164Of(typed, '49');
+  if (!p || p.length < 6) return undefined;
+  for (const contact of list) { const n = contact.numbers.find((x) => x.number.startsWith(p)); if (n) return { contact, number: n.number }; }
 }
 
 const BLOCKED = ['+49900', '+49137', '+49118', '+4919', '+881', '+882', '+883', '+870'];

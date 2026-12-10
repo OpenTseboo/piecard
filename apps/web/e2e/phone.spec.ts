@@ -165,3 +165,38 @@ test('hang up while still connecting leaves and drops the token', async ({ page 
   expect(await page.evaluate((k) => sessionStorage.getItem(k), key)).toBeNull();
   await expect.poll(() => callRow(chan)).toBe('ended'); // no LiveKit webhook ever arrived
 });
+
+const badge = (page: Page) => page.getByRole('link', { name: /^Telefon/ }).locator('.badge');
+
+test('history and missed badge', async ({ page }) => {
+  const account = await arvidWithAccount(page);
+  await sql`update "user" set phone_seen_at = now() where email = 'arvid@m9.example'`;
+  await page.goto('/');
+  await expect(badge(page)).toHaveCount(0);
+  for (const n of [1, 2]) {
+    const chan = `PJSIP/miss${n}-` + Date.now();
+    await expect.poll(() => post(page, '/api/sip/incoming', { account, from: '+4922147100552', chan }), { timeout: 15_000 }).toBe('ring');
+    await post(page, '/api/sip/ended', { chan, cause: '16' });
+    await expect(popup(page)).toBeHidden();
+  }
+  await expect(badge(page)).toHaveText('2'); // live, through the phoneCall event
+  await page.getByRole('link', { name: /^Telefon/ }).click();
+  await expect(page).toHaveURL(/\/phone$/);
+  const list = page.getByRole('list', { name: 'Anrufverlauf' });
+  await expect(list.getByText('Bernd Kaiser').first()).toBeVisible();
+  await expect(list.getByText(/Verpasst/).first()).toBeVisible();
+  await expect(badge(page)).toHaveCount(0);
+  await page.reload();
+  await expect(badge(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Verpasst', exact: true }).click();
+  await expect(list.getByText(/Verpasst/).first()).toBeVisible();
+});
+
+test('dial shows blocked', async ({ page }) => {
+  await arvidWithAccount(page);
+  await page.goto('/phone');
+  await page.getByLabel('Rufnummer').fill('0900 123');
+  await page.getByRole('button', { name: 'Anrufen', exact: true }).click();
+  await expect(page.getByText('Sonderrufnummer gesperrt')).toBeVisible();
+  await expect(page).toHaveURL(/\/phone$/);
+});

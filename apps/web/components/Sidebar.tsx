@@ -10,7 +10,7 @@ import { Search } from './Search';
 import { useSounds } from './Sounds';
 import { Avatar, Icon } from './ui';
 
-export function Sidebar({ workspaceName, me, items: initial, canCreate }: { workspaceName: string; me: string; items: Conv[]; canCreate: boolean }) {
+export function Sidebar({ workspaceName, me, items: initial, canCreate, phoneMissed }: { workspaceName: string; me: string; items: Conv[]; canCreate: boolean; phoneMissed?: number }) {
   const t = useT();
   const locale = useLocale();
   const router = useRouter();
@@ -18,6 +18,9 @@ export function Sidebar({ workspaceName, me, items: initial, canCreate }: { work
   const active = path.match(/^\/c\/([^/]+)/)?.[1];
   const [items, setItems] = useState(initial);
   useEffect(() => setItems(initial), [initial]);
+  const [missed, setMissed] = useState(phoneMissed ?? 0);
+  const onPhone = path === '/phone';
+  useEffect(() => { if (onPhone) setMissed(0); }, [onPhone]); // the page marks them seen
   const opened = useRef(false);
   const { reminders, now } = useSounds();
   const due = reminders.filter((r) => Date.parse(r.at) <= Math.max(now, Date.now())).length;
@@ -25,6 +28,7 @@ export function Sidebar({ workspaceName, me, items: initial, canCreate }: { work
   useRealtime((e) => {
     if (e.type === 'conversation') return router.refresh();
     if (e.type === 'call') return setItems((list) => list.map((c) => (c.id === e.conversationId ? { ...c, call: e.call } : c)));
+    if (e.type === 'phoneCall') return setMissed((n) => (e.call.direction === 'in' && e.call.status === 'missed' && !onPhone ? n + 1 : n));
     if (e.type === 'open') { if (opened.current) router.refresh(); opened.current = true; return; }
     if (e.type !== 'message' || !e.new || (e.message.threadRootId && !e.message.alsoInChannel)) return; // edits, reactions, thread-only replies
     const { conversationId, authorId } = e.message;
@@ -82,6 +86,13 @@ export function Sidebar({ workspaceName, me, items: initial, canCreate }: { work
             <span className="nav-icon"><Icon name="bell" /></span>
             <span className="grow nav-title">{t('later.title')}</span>
             {due > 0 && <span className="badge" aria-label={t('later.dueCount', { n: due })}>{due}</span>}
+          </Link>
+        )}
+        {phoneMissed !== undefined && (
+          <Link href="/phone" className={`nav-item${missed ? ' unread' : ''}`} aria-current={onPhone ? 'page' : undefined}>
+            <span className="nav-icon"><Icon name="phone" /></span>
+            <span className="grow nav-title">{t('phone.title')}</span>
+            {missed > 0 && <span className="badge" aria-label={t('phone.missedCount', { n: missed })}>{missed}</span>}
           </Link>
         )}
         {section(t('sidebar.dms'), items.filter((c) => c.kind === 'dm' || c.kind === 'group_dm'))}
