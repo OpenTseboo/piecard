@@ -181,6 +181,40 @@ test('hang up while still connecting leaves and drops the token', async ({ page 
   await expect.poll(() => callRow(chan)).toBe('ended'); // no LiveKit webhook ever arrived
 });
 
+test('incoming pops up during a PieCard call, silent there when call waiting is off', async ({ page }) => {
+  const account = await arvidWithAccount(page);
+  await page.context().grantPermissions(['microphone']);
+  await sql`insert into "user" (workspace_id, email, name, role, status)
+    select workspace_id, 'lena@m9.example', 'Lena Hoffmann', 'member', 'active' from "user" where email = 'arvid@m9.example' on conflict do nothing`;
+  await page.goto('/new');
+  await page.getByLabel(/Lena Hoffmann/).check();
+  await page.getByRole('button', { name: 'Starten' }).click();
+  await expect(page.getByLabel('Nachricht an Lena Hoffmann')).toBeVisible();
+  await page.getByRole('button', { name: 'Audio-Call starten' }).click();
+  await expect(page).toHaveURL(/\/call\//); // outside the app shell, one tab: this page is the only device online
+  const ring = async (tag: string) => {
+    const chan = `PJSIP/incall-${tag}-${Date.now()}`;
+    await expect.poll(() => post(page, '/api/sip/incoming', { account, from: '+4922147100552', chan }), { timeout: 15_000 }).toBe('ring');
+    await expect(popup(page)).toContainText('Bernd Kaiser');
+    return chan;
+  };
+  const chan = await ring('on');
+  await expect(popup(page)).not.toHaveAttribute('data-silent', 'true'); // „Anklopfen“ is on by default
+  await post(page, '/api/sip/ended', { chan, cause: '16' });
+  await expect(popup(page)).toBeHidden();
+  await sql`update "user" set sounds = sounds || '{"phoneWaiting":false}'::jsonb where email = 'arvid@m9.example'`;
+  try {
+    const rt = page.waitForEvent('websocket', (w) => /token=/.test(w.url())).then((w) => w.waitForEvent('framereceived')); // the realtime socket, not LiveKit's
+    await page.reload();
+    await rt; // until then the old page's socket may still count as online and swallow the ring
+    const quiet = await ring('off');
+    await expect(popup(page)).toHaveAttribute('data-silent', 'true');
+    await post(page, '/api/sip/ended', { chan: quiet, cause: '16' });
+  } finally {
+    await sql`update "user" set sounds = sounds - 'phoneWaiting' where email = 'arvid@m9.example'`;
+  }
+});
+
 const badge = (page: Page) => page.getByRole('link', { name: /^Telefon/ }).locator('.badge');
 
 test('history and missed badge', async ({ page }) => {
