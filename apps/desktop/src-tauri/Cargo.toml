@@ -1,6 +1,6 @@
 [package]
 name = "piecard-desktop"
-version = "1.0.13"
+version = "1.0.14"
 edition = "2021"
 rust-version = "1.85"
 
@@ -21,6 +21,7 @@ webkit2gtk = "2.0" # same as wry's: user agent
 livekit = { version = "0.13", features = ["rustls-tls-native-roots"] } # native calls, see src/call.rs
 futures-util = "0.3" # NativeVideoStream is a Stream
 jpeg-encoder = { version = "0.6", features = ["simd"] } # video frames for the call page
+v4l = "0.14" # my camera in native calls
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.38" # same as wry's: user agent

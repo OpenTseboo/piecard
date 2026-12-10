@@ -2,7 +2,7 @@
 // The call page inside the Linux desktop app: its webview (WebKitGTK) has no WebRTC, so the app joins the call
 // itself (apps/desktop/src-tauri/src/call.rs, LiveKit Rust SDK) and this page draws people, shares and controls.
 // Video arrives as JPEG frames (call_frame), data packets (drawing, cursors, reactions) through call_data/call_send.
-// ponytail: no own camera and no device picker yet; the app needs a camera source first.
+// ponytail: the first camera only, no camera picker yet.
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -260,6 +260,9 @@ export function NativeCall({ info, me, title, kind, chat }: {
       <div role="toolbar" aria-label={t('call.controls')} className="call-controls">
         <button type="button" className={`ctl${mine?.mic ? '' : ' off'}`} aria-pressed={!!mine?.mic} aria-label={t('call.mic')} onClick={() => desktop('call_mic', { on: !mine?.mic })}>
           <Icon name={mine?.mic ? 'mic' : 'micOff'} size={20} /><span>{t(mine?.mic ? 'call.mic' : 'call.micOff')}</span>
+        </button>
+        <button type="button" className={`ctl${mine?.cam ? '' : ' off'}`} aria-pressed={!!mine?.cam} aria-label={t('call.cam')} onClick={() => desktopOrThrow('call_cam', { on: !mine?.cam }).catch(() => { setNotice(t('call.noCam')); setTimeout(() => setNotice(null), 6000); })}>
+          <Icon name={mine?.cam ? 'video' : 'videoOff'} size={20} /><span>{t(mine?.cam ? 'call.cam' : 'call.camOff')}</span>
         </button>
         {(!info.guest || info.guest.screenshare) && (
           <button type="button" className={`ctl${sharing ? ' on' : ''}`} aria-pressed={sharing} onClick={() => toggleShare()}>

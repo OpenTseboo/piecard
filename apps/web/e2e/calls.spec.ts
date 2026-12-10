@@ -155,7 +155,7 @@ test('Linux desktop app: the app joins the call natively, the page draws people 
     delete w.RTCRtpScriptTransform;
     delete (RTCRtpSender.prototype as unknown as Record<string, unknown>).createEncodedStreams;
     const calls: [string, unknown][] = (w.__calls = []);
-    let mic = true, screen: string | null = null, reacted = false, n = 0;
+    let mic = true, cam: string | null = null, screen: string | null = null, reacted = false, n = 0;
     // A JPEG frame as the app hands it out: 8 bytes frame number, then the image.
     const frame = async () => {
       const c = document.createElement('canvas'); c.width = 320; c.height = 180;
@@ -171,6 +171,7 @@ test('Linux desktop app: the app joins the call natively, the page draws people 
         if (cmd === 'call_window' && args.path) { sessionStorage.setItem('callWindow', args.path); location.assign(args.path); return null; }
         if (cmd !== 'call_data' && cmd !== 'call_frame' && cmd !== 'call_state') calls.push([cmd, args]);
         if (cmd === 'call_mic') mic = !!args.on;
+        if (cmd === 'call_cam') cam = args.on ? 'TR_cam' : null;
         if (cmd === 'call_share') screen = args.on ? 'TR_screen' : null;
         if (cmd === 'call_frame') return frame();
         if (cmd === 'call_data') {
@@ -180,7 +181,7 @@ test('Linux desktop app: the app joins the call natively, the page draws people 
         }
         if (cmd !== 'call_state') return null;
         return [calls.length + (screen ? 1000 : 0), { status: 'live', people: [
-          { identity: 'me', name: 'Lena Hoffmann', attributes: {}, speaking: false, mic, cam: null, screen },
+          { identity: 'me', name: 'Lena Hoffmann', attributes: {}, speaking: false, mic, cam, screen },
           { identity: 'x', name: 'Arvid H.', attributes: { hand: '1' }, speaking: true, mic: true, cam: null, screen: null },
         ] }];
       },
@@ -207,6 +208,11 @@ test('Linux desktop app: the app joins the call natively, the page draws people 
   await expect(lena.locator('.tile', { hasText: 'Arvid H.' }).locator('.float-emoji')).toHaveText('🎉');
   await lena.locator('summary', { hasText: 'Reaktion' }).click();
   await lena.getByRole('button', { name: '👍' }).click();
+  // My camera: the app films, my tile shows its frames.
+  await lena.getByRole('button', { name: 'Kamera', exact: true }).click();
+  await expect.poll(() => lena.locator('.tile', { hasText: 'Lena Hoffmann' }).locator('canvas').evaluate((c: HTMLCanvasElement) => c.width)).toBe(320);
+  await lena.getByRole('button', { name: 'Kamera', exact: true }).click();
+  await expect(lena.locator('.tile', { hasText: 'Lena Hoffmann' }).locator('canvas')).toHaveCount(0);
   // Screen share: the app captures, the page shows the frames on the stage and allows drawing.
   await lena.getByRole('button', { name: 'Bildschirm teilen' }).click();
   const stage = lena.getByRole('region', { name: 'Geteilter Bildschirm von Lena Hoffmann' });
@@ -224,6 +230,7 @@ test('Linux desktop app: the app joins the call natively, the page draws people 
   await expect(lena).toHaveURL(/\/call\//);
   const sent = await lena.evaluate(() => (window as unknown as { __calls: [string, { topic?: string; on?: boolean }][] }).__calls);
   expect(sent.some(([c, a]) => c === 'call_send' && a.topic === 'reaction')).toBe(true);
+  expect(sent.filter(([c]) => c === 'call_cam').map(([, a]) => a.on)).toEqual([true, false]);
   expect(sent.filter(([c]) => c === 'call_share').map(([, a]) => a.on)).toEqual([true, false]);
   await lena.getByRole('button', { name: 'Verlassen' }).click();
   await expect(lena).not.toHaveURL(/\/call\//);

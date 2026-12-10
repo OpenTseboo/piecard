@@ -35,7 +35,7 @@ jobs:
         with:
           targets: ${{ matrix.os == 'macos-15-intel' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - if: matrix.os == 'ubuntu-22.04'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libclang-dev # libclang: bindgen for v4l (camera)
       # Native calls (src/call.rs): libwebrtc in webrtc-sys is built against Chromium's libc++ and needs clang >= 21.
       - if: matrix.os == 'ubuntu-22.04'
         run: |

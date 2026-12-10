@@ -1,7 +1,8 @@
 // Native calls for the Linux app: WebKitGTK as distros build it has no WebRTC, so the LiveKit Rust SDK
 // (libwebrtc with the platform audio device) joins the call and the web page only draws the UI.
 // Audio, screen share (PipeWire portal), remote video as JPEG frames for the page, and the data channel
-// (drawing, cursors, reactions). ponytail: no own camera yet; needs a capture source (V4L2 or the camera portal).
+// (drawing, cursors, reactions), my camera via V4L2. ponytail: first camera, YUYV only; the camera portal
+// (Flatpak) and MJPEG-only cameras when someone has one.
 // Commands exist on every platform so one handler list fits all; off Linux they report "unsupported".
 
 use std::sync::Mutex;
@@ -111,6 +112,15 @@ pub async fn call_share(app: tauri::AppHandle, on: bool) -> R<()> {
     { let _ = (app, on); unsupported() }
 }
 
+/// Turn my camera on or off.
+#[tauri::command]
+pub async fn call_cam(app: tauri::AppHandle, on: bool) -> R<()> {
+    #[cfg(target_os = "linux")]
+    return imp::cam(app, on).await;
+    #[cfg(not(target_os = "linux"))]
+    { let _ = (app, on); unsupported() }
+}
+
 /// A phone keypad tone to the SIP participant (phone rooms only).
 #[tauri::command]
 pub async fn call_dtmf(app: tauri::AppHandle, code: u32, digit: String) -> R<()> {
@@ -185,7 +195,14 @@ mod imp {
         mic: LocalAudioTrack,
         feeds: Feeds,
         share: Option<Share>,
+        cam: Option<Share>,
         audio: PlatformAudio, // keeps the microphone and speaker open
+    }
+
+    impl Live {
+        fn stop(&self) {
+            for s in self.share.iter().chain(&self.cam) { s.stop.store(true, Ordering::Relaxed); }
+        }
     }
 
     const MIC: &str = "microphone";
@@ -232,7 +249,7 @@ mod imp {
         {
             let mut s = calls.0.lock().unwrap();
             s.data.clear();
-            s.live = Some(Live { room: room.clone(), keys, mic, feeds: feeds.clone(), share: None, audio });
+            s.live = Some(Live { room: room.clone(), keys, mic, feeds: feeds.clone(), share: None, cam: None, audio });
         }
         calls.publish(snapshot(&room));
         tauri::async_runtime::spawn(async move {
@@ -242,7 +259,7 @@ mod imp {
                     RoomEvent::Disconnected { reason } => {
                         let mut s = calls.0.lock().unwrap();
                         if s.live.as_ref().is_some_and(|l| Arc::ptr_eq(&l.room, &room)) {
-                            if let Some(sh) = s.live.take().and_then(|l| l.share) { sh.stop.store(true, Ordering::Relaxed); }
+                            if let Some(l) = s.live.take() { l.stop(); }
                         }
                         drop(s);
                         calls.publish(json!({ "status": "ended", "reason": format!("{reason:?}") }));
@@ -434,6 +451,93 @@ mod imp {
         });
     }
 
+    pub async fn cam(app: AppHandle, on: bool) -> R<()> {
+        let calls = app.state::<Calls>();
+        let (room, feeds, old) = live(&calls, |l| (l.room.clone(), l.feeds.clone(), l.cam.take()))?;
+        if let Some(old) = old {
+            old.stop.store(true, Ordering::Relaxed);
+            feeds.lock().unwrap().remove(&old.sid.to_string());
+            let _ = room.local_participant().unpublish_track(&old.sid).await;
+        }
+        if on {
+            let (dev, w, h, stride) = camera()?;
+            let src = NativeVideoSource::new(VideoResolution { width: w, height: h }, false);
+            let track = LocalVideoTrack::create_video_track("camera", RtcVideoSource::Native(src.clone()));
+            let opts = TrackPublishOptions { source: TrackSource::Camera, ..Default::default() };
+            let sid = room.local_participant().publish_track(LocalTrack::Video(track), opts).await.map_err(err)?.sid();
+            let stop = Arc::new(AtomicBool::new(false));
+            feeds.lock().unwrap().insert(sid.to_string(), Feed::default());
+            live(&calls, |l| l.cam = Some(Share { sid: sid.clone(), stop: stop.clone() }))?;
+            film(app.clone(), dev, (w, h, stride), src, feeds, sid.to_string(), stop);
+        }
+        calls.publish(snapshot(&room));
+        Ok(())
+    }
+
+    /// The first video capture device that gives YUYV (every UVC webcam does); 640x480 or what it offers instead.
+    fn camera() -> R<(v4l::Device, u32, u32, u32)> {
+        use v4l::video::Capture;
+        let mut nodes = v4l::context::enum_devices();
+        nodes.sort_by_key(|n| n.index());
+        for n in nodes {
+            let Ok(dev) = v4l::Device::with_path(n.path()) else { continue };
+            if !dev.query_caps().is_ok_and(|c| c.capabilities.contains(v4l::capability::Flags::VIDEO_CAPTURE)) { continue }
+            let Ok(mut f) = dev.format() else { continue };
+            (f.width, f.height, f.fourcc) = (640, 480, v4l::FourCC::new(b"YUYV"));
+            match dev.set_format(&f) {
+                Ok(f) if f.fourcc == v4l::FourCC::new(b"YUYV") => return Ok((dev, f.width, f.height, f.stride)),
+                _ => continue,
+            }
+        }
+        Err("no camera".into())
+    }
+
+    /// Camera frames on their own thread; the camera failing (unplugged) turns it off.
+    fn film(app: AppHandle, dev: v4l::Device, (w, h, stride): (u32, u32, u32), src: NativeVideoSource, feeds: Feeds, sid: String, stop: Arc<AtomicBool>) {
+        use v4l::io::traits::CaptureStream;
+        std::thread::spawn(move || {
+            let failed = match v4l::prelude::MmapStream::with_buffers(&dev, v4l::buffer::Type::VideoCapture, 4) {
+                Err(_) => true,
+                Ok(mut stream) => {
+                    stream.set_timeout(std::time::Duration::from_secs(3));
+                    loop {
+                        if stop.load(Ordering::Relaxed) { break false }
+                        let Ok((data, _)) = stream.next() else { break true };
+                        let mut buf = I420Buffer::new(w, h);
+                        yuyv_to_i420(data, stride as usize, &mut buf);
+                        let want = feeds.lock().unwrap().get(&sid).is_some_and(|f| f.want);
+                        let preview = want.then(|| jpeg(&buf));
+                        src.capture_frame(&VideoFrame::new(VideoRotation::VideoRotation0, buf));
+                        if let Some(jpeg) = preview {
+                            if let Some(f) = feeds.lock().unwrap().get_mut(&sid) { f.seq += 1; f.jpeg = jpeg; f.want = false; }
+                        }
+                    }
+                }
+            };
+            if failed && !stop.load(Ordering::Relaxed) {
+                tauri::async_runtime::spawn(async move { let _ = cam(app, false).await; });
+            }
+        });
+    }
+
+    /// Packed 4:2:2 (Y0 U Y1 V) to planar 4:2:0: every Y, chroma from the even rows.
+    fn yuyv_to_i420(src: &[u8], stride: usize, buf: &mut I420Buffer) {
+        let (w, h) = (buf.width() as usize, buf.height() as usize);
+        let (sy, su, sv) = buf.strides();
+        let (sy, su, sv) = (sy as usize, su as usize, sv as usize);
+        let (y, u, v) = buf.data_mut();
+        for r in 0..h.min(src.len() / stride) {
+            let row = &src[r * stride..][..w * 2];
+            for x in 0..w { y[r * sy + x] = row[x * 2]; }
+            if r % 2 == 0 {
+                for k in 0..w / 2 {
+                    u[r / 2 * su + k] = row[k * 4 + 1];
+                    v[r / 2 * sv + k] = row[k * 4 + 3];
+                }
+            }
+        }
+    }
+
     pub async fn dtmf(app: AppHandle, code: u32, digit: String) -> R<()> {
         let room = live(&app.state::<Calls>(), |l| l.room.clone())?;
         room.local_participant().publish_dtmf(SipDTMF { code, digit, destination_identities: vec![] }).await.map_err(err)
@@ -451,7 +555,7 @@ mod imp {
     pub async fn leave(app: AppHandle) {
         let live = app.state::<Calls>().0.lock().unwrap().live.take();
         if let Some(l) = live {
-            if let Some(s) = &l.share { s.stop.store(true, Ordering::Relaxed); }
+            l.stop();
             let _ = l.room.close().await;
         }
     }
