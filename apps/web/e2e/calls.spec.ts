@@ -92,7 +92,9 @@ test('decline with message, LIVE badge and banner, join from the banner', async 
   const lena = await (await browser.newContext({ locale: 'de-DE' })).newPage();
   await login(sql, arvid, 'arvid@m3.example');
   await login(sql, lena, 'lena@m3.example');
-  await arvid.getByRole('link', { name: /Lena Hoffmann/ }).click();
+  await arvid.goto('/new'); // opens the DM, or creates it when this test runs alone
+  await arvid.getByLabel(/Lena Hoffmann/).check();
+  await arvid.getByRole('button', { name: 'Starten' }).click();
   await arvid.getByRole('button', { name: 'Audio-Call starten' }).click();
   await expect(arvid).toHaveURL(/\/call\//);
 

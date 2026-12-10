@@ -290,7 +290,12 @@ test('badge re-syncs after a reconnect', async ({ page }) => {
   await arvidWithAccount(page);
   await sql`update "user" set phone_seen_at = now() where email = 'arvid@m9.example'`;
   let drop: (() => void) | undefined;
-  await page.routeWebSocket(/token=/, (ws) => { ws.connectToServer(); drop = () => ws.close(); }); // pass through, but able to cut the line
+  // Pass through, but able to cut the line once it is up (the first frame from the server is presence): cutting it
+  // while it still connects makes the next "open" the first one, and the sidebar does not refresh on that.
+  await page.routeWebSocket(/token=/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((m) => { ws.send(m); drop = () => ws.close(); });
+  });
   await page.goto('/');
   await expect(badge(page)).toHaveCount(0);
   await expect.poll(() => !!drop).toBe(true);
