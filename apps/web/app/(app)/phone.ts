@@ -113,19 +113,20 @@ export async function hangupPhone(id: string): Promise<void> {
   return hangup(ws.id, me.id, id);
 }
 
-export type PhoneCallRow = PhoneCallDto & { contactName: string | null };
+export type PhoneCallRow = PhoneCallDto & { contactName: string | null; numberLabel: string | null };
 
 // Newest first, 50 per page; `before` is the startedAt of the last row of the previous page.
 export async function listPhoneCalls(filter: 'all' | 'missed', before?: string): Promise<PhoneCallRow[]> {
   const { user: me, workspace: ws } = await allowed();
   const cursor = before && !Number.isNaN(Date.parse(before)) ? new Date(before) : undefined;
-  const rows = await withTenant(ws.id, (tx) => tx.select({ c: phoneCall, name: phoneContact.name }).from(phoneCall)
+  const rows = await withTenant(ws.id, (tx) => tx.select({ c: phoneCall, name: phoneContact.name, numbers: phoneContact.numbers }).from(phoneCall)
     .leftJoin(phoneContact, eq(phoneContact.id, phoneCall.contactId))
     .where(and(eq(phoneCall.userId, me.id), filter === 'missed' ? eq(phoneCall.status, 'missed') : undefined, cursor ? lt(phoneCall.startedAt, cursor) : undefined))
     .orderBy(desc(phoneCall.startedAt)).limit(50));
-  return rows.map(({ c, name }) => ({
+  return rows.map(({ c, name, numbers }) => ({
     id: c.id, direction: c.direction, remote: c.remote, status: c.status, startedAt: c.startedAt.toISOString(),
     answeredAt: c.answeredAt?.toISOString() ?? null, endedAt: c.endedAt?.toISOString() ?? null, contactId: c.contactId, contactName: name,
+    numberLabel: numbers?.find((n) => n.number === c.remote)?.label || null, // only what the contact stores
   }));
 }
 

@@ -20,7 +20,7 @@ export function Sidebar({ workspaceName, me, items: initial, canCreate, phoneMis
   useEffect(() => setItems(initial), [initial]);
   const [missed, setMissed] = useState(phoneMissed ?? 0);
   const onPhone = path === '/phone';
-  useEffect(() => { if (onPhone) setMissed(0); }, [onPhone]); // the page marks them seen
+  useEffect(() => setMissed(onPhone ? 0 : phoneMissed ?? 0), [phoneMissed, onPhone]); // fresh server count after a reconnect refresh; on the page they are seen
   const opened = useRef(false);
   const { reminders, now } = useSounds();
   const due = reminders.filter((r) => Date.parse(r.at) <= Math.max(now, Date.now())).length;
