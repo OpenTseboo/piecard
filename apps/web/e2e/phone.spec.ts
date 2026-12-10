@@ -19,6 +19,21 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { ami.server.close(); await sql.end(); });
 
+test('Telefon shows in the sidebar only with a SIP account', async ({ page }) => {
+  await login(sql, page, 'arvid@m9.example');
+  await page.goto('/');
+  await expect(page.locator('aside.sidebar')).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Telefon/ })).toHaveCount(0);
+  await sql`insert into sip_account (workspace_id, user_id, provider, server, username, password, display_name, number)
+    select workspace_id, id, 'custom', 'pbx.example', '4711230', 'x', 'M9 Nord', '+492214711230' from "user" where email = 'arvid@m9.example'`;
+  try {
+    await page.reload();
+    await expect(page.getByRole('link', { name: /^Telefon/ })).toBeVisible();
+  } finally {
+    await sql`delete from sip_account where workspace_id = (select id from workspace where tenant_domain = ${DOMAIN})`; // the next test starts without one
+  }
+});
+
 test('settings save keeps password secret', async ({ page }) => {
   const secret = 'geheimes-sip-passwort-4711';
   await login(sql, page, 'arvid@m9.example');
