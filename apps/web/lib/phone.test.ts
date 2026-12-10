@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blockedDestination, findContact, formatNumber, matchContact, normalizeNumber, parseVcards, planImport, searchNumber } from './phone.ts';
+import { blockedDestination, findContact, maskNumbers, formatNumber, matchContact, normalizeNumber, parseVcards, planImport, searchNumber } from './phone.ts';
 
 test('normalize variants', () => {
   for (const raw of ['0221 4710-552', '+49 (0)221 4710552', '0049 221 4710552', '+492214710552']) {
@@ -110,4 +110,11 @@ test('number search maps national input', () => {
   const c = [{ number: '+492214710552' }];
   for (const q of ['0221 47', '+49 221 4710', '0049221', '4710', '221']) assert.ok(searchNumber(c, q), q);
   for (const q of ['0171', 'abc', '5', '']) assert.ok(!searchNumber(c, q), q);
+});
+
+test('log lines mask phone numbers', () => {
+  const m = maskNumbers('Failed query: insert … params: w1,+4917112345678,0221 4710552,ringing');
+  assert.ok(!/171123|4710552|0221/.test(m), m);
+  assert.match(m, /Failed query/);
+  assert.equal(maskNumbers('fetch failed'), 'fetch failed');
 });

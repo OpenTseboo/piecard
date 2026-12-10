@@ -35,6 +35,9 @@ export function matchContact<T extends { numbers: { number: string }[] }>(list: 
 const BLOCKED = ['+49900', '+49137', '+49118', '+4919', '+881', '+882', '+883', '+870'];
 export const blockedDestination = (e164: string): boolean => BLOCKED.some((p) => trunkZero(e164).startsWith(p));
 
+/** For log lines: hides anything that looks like a phone number (5+ digits, spaces, dashes and slashes inside). */
+export const maskNumbers = (s: string): string => s.replace(/\+?\d[\d\s\-/]{3,}\d/g, '***');
+
 const qp = (v: string) => Buffer.from(v.replace(/=([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))), 'latin1').toString('utf8');
 const unescape = (v: string) => v.replace(/\\([nN,;\\])/g, (_, c) => (c === 'n' || c === 'N' ? '\n' : c));
 
