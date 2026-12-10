@@ -181,8 +181,8 @@ test('hang up while still connecting leaves and drops the token', async ({ page 
   await expect.poll(() => callRow(chan)).toBe('ended'); // no LiveKit webhook ever arrived
 });
 
-test('incoming pops up during a PieCard call, silent there when call waiting is off', async ({ page }) => {
-  const account = await arvidWithAccount(page);
+// A PieCard call in the DM with Lena: /call/<id> renders outside the app shell; in one tab it is the only device online.
+async function inPieCardCall(page: Page) {
   await page.context().grantPermissions(['microphone']);
   await sql`insert into "user" (workspace_id, email, name, role, status)
     select workspace_id, 'lena@m9.example', 'Lena Hoffmann', 'member', 'active' from "user" where email = 'arvid@m9.example' on conflict do nothing`;
@@ -191,25 +191,36 @@ test('incoming pops up during a PieCard call, silent there when call waiting is 
   await page.getByRole('button', { name: 'Starten' }).click();
   await expect(page.getByLabel('Nachricht an Lena Hoffmann')).toBeVisible();
   await page.getByRole('button', { name: 'Audio-Call starten' }).click();
-  await expect(page).toHaveURL(/\/call\//); // outside the app shell, one tab: this page is the only device online
-  const ring = async (tag: string) => {
-    const chan = `PJSIP/incall-${tag}-${Date.now()}`;
-    await expect.poll(() => post(page, '/api/sip/incoming', { account, from: '+4922147100552', chan }), { timeout: 15_000 }).toBe('ring');
-    await expect(popup(page)).toContainText('Bernd Kaiser');
-    return chan;
-  };
-  const chan = await ring('on');
+  await expect(page).toHaveURL(/\/call\//);
+}
+// Retried: right after a navigation the previous page's socket can still count as online and get the ring.
+async function ringInCall(page: Page, account: string) {
+  let chan = '';
+  await expect(async () => {
+    chan = 'PJSIP/incall-' + Date.now();
+    expect(await post(page, '/api/sip/incoming', { account, from: '+4922147100552', chan })).toBe('ring');
+    await expect(popup(page)).toContainText('Bernd Kaiser', { timeout: 3000 }).catch(async (e) => { await post(page, '/api/sip/ended', { chan, cause: '16' }); throw e; });
+  }).toPass({ timeout: 30_000 });
+  return chan;
+}
+
+test('incoming pops up during a PieCard call', async ({ page }) => {
+  const account = await arvidWithAccount(page);
+  await inPieCardCall(page);
+  const chan = await ringInCall(page, account);
   await expect(popup(page)).not.toHaveAttribute('data-silent', 'true'); // „Anklopfen“ is on by default
   await post(page, '/api/sip/ended', { chan, cause: '16' });
   await expect(popup(page)).toBeHidden();
+});
+
+test('incoming during a PieCard call is silent when call waiting is off', async ({ page }) => {
+  const account = await arvidWithAccount(page);
   await sql`update "user" set sounds = sounds || '{"phoneWaiting":false}'::jsonb where email = 'arvid@m9.example'`;
   try {
-    const rt = page.waitForEvent('websocket', (w) => /token=/.test(w.url())).then((w) => w.waitForEvent('framereceived')); // the realtime socket, not LiveKit's
-    await page.reload();
-    await rt; // until then the old page's socket may still count as online and swallow the ring
-    const quiet = await ring('off');
+    await inPieCardCall(page);
+    const chan = await ringInCall(page, account);
     await expect(popup(page)).toHaveAttribute('data-silent', 'true');
-    await post(page, '/api/sip/ended', { chan: quiet, cause: '16' });
+    await post(page, '/api/sip/ended', { chan, cause: '16' });
   } finally {
     await sql`update "user" set sounds = sounds - 'phoneWaiting' where email = 'arvid@m9.example'`;
   }
