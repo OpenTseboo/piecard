@@ -175,6 +175,12 @@ export async function syncPhone(workspaceId: string, id: string, event: 'partici
     if (done) { await changed(d, done); await d.deleteRoom(roomOf(row)).catch(() => {}); }
     // never connected (e.g. web restarted while it rang): do not leave it counting as active
     else if (event === 'room_finished') await changed(d, await d.store.transition(workspaceId, id, 'ringing', { status: row.direction === 'out' ? 'failed' : 'missed', endedAt: now }));
+    // I left my outgoing call while it still rings (tab closed, navigated away): cancel it like hangup(). Deleting the room
+    // drops the SIP participant, so livekit-sip cancels the INVITE and nobody answers into silence.
+    else if (identity === row.userId && row.direction === 'out') {
+      const cancelled = await d.store.transition(workspaceId, id, 'ringing', { status: 'failed', endedAt: now });
+      if (cancelled) { await changed(d, cancelled); await d.deleteRoom(roomOf(row)).catch(() => {}); }
+    }
   }
   return true;
 }

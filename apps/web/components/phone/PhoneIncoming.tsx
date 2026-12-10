@@ -30,7 +30,8 @@ function lastRing(from: string): number | undefined {
 
 // Incoming phone call on every device of the callee until someone answers, declines or 45 s pass. The decision whether it
 // rings is made here (phoneRing); a silent call only shows the popup, without tone, notification or desktop corner window.
-export function PhoneIncoming() {
+// own: sounds and tones on /call/<id>, which renders outside the app shell and its SoundsProvider.
+export function PhoneIncoming({ own }: { own?: Pick<ReturnType<typeof useSounds>, 'sounds' | 'tones'> } = {}) {
   const t = useT();
   const router = useRouter();
   const path = usePathname();
@@ -38,11 +39,11 @@ export function PhoneIncoming() {
   const [muted, setMuted] = useState(false);
   const [remind, setRemind] = useState(false);
   const accept = useRef<HTMLButtonElement>(null);
-  const { sounds, tones } = useSounds();
+  const { sounds, tones } = useSounds() ?? own!;
 
   useRealtime((e) => {
     if (e.type === 'phoneRing') {
-      const inCall = path.startsWith('/phone/call/') || Date.now() - Number(localStorage.getItem('pc.inCall')) < 15_000; // my PieCard or phone call runs
+      const inCall = /^\/(phone\/)?call\//.test(path) || Date.now() - Number(localStorage.getItem('pc.inCall')) < 15_000; // my PieCard or phone call runs
       const r = phoneRing(sounds, e.contact, new Date(), { lastRing: lastRing(e.call.remote), inCall });
       setRing({ ...e, ...r, inCall }); setMuted(false); setRemind(false);
     }

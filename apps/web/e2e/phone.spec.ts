@@ -19,6 +19,21 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { ami.server.close(); await sql.end(); });
 
+test('Telefon shows in the sidebar only with a SIP account', async ({ page }) => {
+  await login(sql, page, 'arvid@m9.example');
+  await page.goto('/');
+  await expect(page.locator('aside.sidebar')).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Telefon/ })).toHaveCount(0);
+  await sql`insert into sip_account (workspace_id, user_id, provider, server, username, password, display_name, number)
+    select workspace_id, id, 'custom', 'pbx.example', '4711230', 'x', 'M9 Nord', '+492214711230' from "user" where email = 'arvid@m9.example'`;
+  try {
+    await page.reload();
+    await expect(page.getByRole('link', { name: /^Telefon/ })).toBeVisible();
+  } finally {
+    await sql`delete from sip_account where workspace_id = (select id from workspace where tenant_domain = ${DOMAIN})`; // the next test starts without one
+  }
+});
+
 test('settings save keeps password secret', async ({ page }) => {
   const secret = 'geheimes-sip-passwort-4711';
   await login(sql, page, 'arvid@m9.example');
@@ -164,6 +179,73 @@ test('hang up while still connecting leaves and drops the token', async ({ page 
   await expect(page.getByText('Der Call ist beendet.')).toBeVisible();
   expect(await page.evaluate((k) => sessionStorage.getItem(k), key)).toBeNull();
   await expect.poll(() => callRow(chan)).toBe('ended'); // no LiveKit webhook ever arrived
+});
+
+// A PieCard call in the DM with Lena: /call/<id> renders outside the app shell; in one tab it is the only device online.
+async function inPieCardCall(page: Page) {
+  await page.context().grantPermissions(['microphone']);
+  await sql`insert into "user" (workspace_id, email, name, role, status)
+    select workspace_id, 'lena@m9.example', 'Lena Hoffmann', 'member', 'active' from "user" where email = 'arvid@m9.example' on conflict do nothing`;
+  await page.goto('/new');
+  await page.getByLabel(/Lena Hoffmann/).check();
+  await page.getByRole('button', { name: 'Starten' }).click();
+  await expect(page.getByLabel('Nachricht an Lena Hoffmann')).toBeVisible();
+  await page.getByRole('button', { name: 'Audio-Call starten' }).click();
+  await expect(page).toHaveURL(/\/call\//);
+}
+// Retried: right after a navigation the previous page's socket can still count as online and get the ring.
+async function ringInCall(page: Page, account: string) {
+  let chan = '';
+  await expect(async () => {
+    chan = 'PJSIP/incall-' + Date.now();
+    expect(await post(page, '/api/sip/incoming', { account, from: '+4922147100552', chan })).toBe('ring');
+    await expect(popup(page)).toContainText('Bernd Kaiser', { timeout: 3000 }).catch(async (e) => { await post(page, '/api/sip/ended', { chan, cause: '16' }); throw e; });
+  }).toPass({ timeout: 30_000 });
+  return chan;
+}
+
+test('incoming pops up during a PieCard call', async ({ page }) => {
+  const account = await arvidWithAccount(page);
+  await inPieCardCall(page);
+  const chan = await ringInCall(page, account);
+  await expect(popup(page)).not.toHaveAttribute('data-silent', 'true'); // „Anklopfen“ is on by default
+  await post(page, '/api/sip/ended', { chan, cause: '16' });
+  await expect(popup(page)).toBeHidden();
+});
+
+test('incoming during a PieCard call is silent when call waiting is off', async ({ page }) => {
+  const account = await arvidWithAccount(page);
+  await sql`update "user" set sounds = sounds || '{"phoneWaiting":false}'::jsonb where email = 'arvid@m9.example'`;
+  try {
+    await inPieCardCall(page);
+    const chan = await ringInCall(page, account);
+    await expect(popup(page)).toHaveAttribute('data-silent', 'true');
+    await post(page, '/api/sip/ended', { chan, cause: '16' });
+  } finally {
+    await sql`update "user" set sounds = sounds - 'phoneWaiting' where email = 'arvid@m9.example'`;
+  }
+});
+
+test('leaving a running phone call asks first and hangs up when confirmed', async ({ page }) => {
+  const account = await arvidWithAccount(page);
+  await page.routeWebSocket(/:7880|\/lk/, () => {}); // LiveKit never answers: no webhook, only the client can end it
+  await page.goto('/');
+  const chan = 'PJSIP/leave-' + Date.now();
+  await expect.poll(() => post(page, '/api/sip/incoming', { account, from: '+4922147100552', chan }), { timeout: 15_000 }).toBe('ring');
+  await popup(page).getByRole('button', { name: 'Annehmen' }).click();
+  await expect(page).toHaveURL(/\/phone\/call\//);
+  const url = page.url();
+  const asked: string[] = [];
+  page.once('dialog', (d) => { asked.push(d.message()); d.dismiss(); });
+  await page.getByRole('link', { name: /^Telefon/ }).click();
+  await expect.poll(() => asked.length).toBe(1);
+  await page.waitForTimeout(500);
+  expect(page.url()).toBe(url); // stayed
+  expect(await callRow(chan)).toBe('answered');
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('link', { name: /^Telefon/ }).click();
+  await expect(page).toHaveURL(/\/phone$/);
+  await expect.poll(() => callRow(chan)).toBe('ended');
 });
 
 const badge = (page: Page) => page.getByRole('link', { name: /^Telefon/ }).locator('.badge');

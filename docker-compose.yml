@@ -33,7 +33,7 @@ services:
     volumes: ["./.sip:/etc/asterisk/pjsip.d"]
     ports: ["10000-10100:10000-10100/udp", "127.0.0.1:5038:5038"]
   livekit-sip:
-    image: livekit/sip
+    image: livekit/sip:v1.28.0
     profiles: [phone]
     extra_hosts: ["livekit:host-gateway"]
     environment:

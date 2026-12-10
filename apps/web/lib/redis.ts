@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { headers } from 'next/headers';
+import { headers } from 'next/headers.js'; // .js: lets node --test load this file
 import { createClient } from 'redis';
 import type { CallDto } from './calls';
 import type { PhoneCallDto } from './phone-types';
@@ -51,10 +51,17 @@ export async function publish(workspaceId: string, userIds: string[], event: RtE
 }
 
 // Any open socket of the user (guests and "appear offline" included), asked from realtime's internal HTTP.
-export async function isOnline(workspaceId: string, userId: string): Promise<boolean> {
+// Bounded: Asterisk waits on this answer (CURL httptimeout 5 s); a hung or unreachable realtime counts as offline.
+export async function isOnline(workspaceId: string, userId: string, ms = 2000): Promise<boolean> {
   const base = process.env.REALTIME_INTERNAL_URL ?? 'http://realtime:3001';
-  const res = await fetch(`${base}/online?w=${encodeURIComponent(workspaceId)}&u=${encodeURIComponent(userId)}`, { headers: { authorization: `Bearer ${process.env.REALTIME_SECRET}` } });
-  return res.ok && (await res.json()).online === true;
+  try {
+    const signal = AbortSignal.timeout(ms);
+    const res = await fetch(`${base}/online?w=${encodeURIComponent(workspaceId)}&u=${encodeURIComponent(userId)}`, { headers: { authorization: `Bearer ${process.env.REALTIME_SECRET}` }, signal });
+    return res.ok && (await res.json()).online === true;
+  } catch (e) {
+    console.error('phone: realtime online check failed, treating as offline:', (e as Error).message);
+    return false;
+  }
 }
 
 // Same format as apps/realtime/token.ts (tested there). 60 s: only checked when the socket opens.

@@ -136,9 +136,10 @@ export async function markPhoneSeen(): Promise<void> {
   await withTenant(ws.id, (tx) => tx.update(user).set({ phoneSeenAt: new Date() }).where(eq(user.id, me.id)));
 }
 
-// Missed incoming calls since the user last opened the phone page.
-export async function missedCount(): Promise<number> {
+// Missed incoming calls since the user last opened the phone page. undefined: no SIP account, so no „Telefon“ in the sidebar.
+export async function missedCount(): Promise<number | undefined> {
   const { user: me, workspace: ws } = await allowed();
+  if (!(await mine(ws.id, me.id))) return undefined;
   const seen = me.phoneSeenAt;
   return (await withTenant(ws.id, (tx) => tx.select({ id: phoneCall.id }).from(phoneCall)
     .where(and(eq(phoneCall.userId, me.id), eq(phoneCall.status, 'missed'), seen ? gt(phoneCall.startedAt, seen) : undefined)))).length;
