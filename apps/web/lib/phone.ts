@@ -32,7 +32,16 @@ export function matchContact<T extends { numbers: { number: string }[] }>(list: 
   for (const contact of list) { const n = contact.numbers.find((x) => x.number.startsWith(p)); if (n) return { contact, number: n.number }; }
 }
 
-const BLOCKED = ['+49900', '+49137', '+49118', '+4919', '+881', '+882', '+883', '+870'];
+// German premium/service ranges, global satellite/network codes, and destinations common in toll fraud (IRSF, one-ring
+// callbacks). ponytail: static list, a carrier rate table if it ever needs to be exact.
+const BLOCKED = [
+  '+49900', '+49137', '+49118', '+4919', '+49180', '+49700', '+4912', // DE: premium, mass calls, directory, service, personal, innovative
+  '+870', '+881', '+882', '+883', // Inmarsat, global satellite, international networks
+  '+53', '+224', '+231', '+232', '+239', '+246', '+252', // Cuba, Guinea, Liberia, Sierra Leone, São Tomé, Diego Garcia, Somalia
+  '+674', '+675', '+677', '+678', '+681', '+682', '+683', '+686', '+688', '+690', // Pacific islands
+  '+1268', '+1284', '+1345', '+1441', '+1473', '+1649', '+1664', '+1758', '+1767', '+1784', // NANP Caribbean (one-ring scams)
+  '+1809', '+1829', '+1849', '+1868', '+1869', '+1876',
+];
 export const blockedDestination = (e164: string): boolean => BLOCKED.some((p) => trunkZero(e164).startsWith(p));
 
 /** For log lines: hides anything that looks like a phone number (5+ digits, spaces, dashes and slashes inside). */

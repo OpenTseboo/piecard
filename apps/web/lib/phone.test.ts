@@ -22,6 +22,10 @@ test('blocked', () => {
   assert.equal(blockedDestination('+491711234567'), false);
   assert.equal(blockedDestination('+8812345'), true);
   assert.equal(blockedDestination('+8701234'), true);
+  for (const n of ['+491801234567', '+497001234567', '+4912345678', '+5371234567', '+2521234567', '+6881234', '+18761234567', '+18091234567'])
+    assert.equal(blockedDestination(n), true, n);
+  for (const n of ['+12125551234', '+14165551234', '+4930123456', '+4915112345678', '+5511987654321', '+2341234567'])
+    assert.equal(blockedDestination(n), false, n);
 });
 
 test('trunk zero after +49 does not bypass the premium block', () => {
