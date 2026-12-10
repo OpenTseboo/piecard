@@ -15,10 +15,11 @@ import { ringtone } from '@/lib/schema';
 import { withDefaults } from '@/lib/sounds';
 import { liveStatus } from '@/lib/status';
 import { logout } from '../auth/actions';
-import { phoneAvailable } from './phone';
+import { missedCount, phoneAvailable } from './phone';
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { user: me, workspace: ws } = await requireUser();
+  const phone = await phoneAvailable();
   const [items, t] = [await getMyConversations(), await getT()];
   // A call-only guest has no app outside the call; room guests see just their room.
   if (me.role === 'guest' && !items.some((c) => c.myRole === 'guest')) redirect('/j/done');
@@ -53,8 +54,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </details>
       </nav>
       <IncomingCall />
-      {await phoneAvailable() && <PhoneIncoming />}
-      <Sidebar workspaceName={ws.name} me={me.id} items={items} canCreate={me.role !== 'guest'} />
+      {phone && <PhoneIncoming />}
+      <Sidebar workspaceName={ws.name} me={me.id} items={items} canCreate={me.role !== 'guest'} phoneMissed={phone ? await missedCount() : undefined} />
       {children}
     </div>
     </SoundsProvider>

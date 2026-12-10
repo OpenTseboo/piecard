@@ -667,3 +667,26 @@ table.rules td select { height: 34px; border-radius: 8px; border: 1px solid var(
 .dialpad button { height: 52px; border-radius: 26px; border: 0; background: var(--content); color: var(--text); font-size: 20px; font-weight: 600; cursor: pointer; }
 @keyframes ring-pulse-blue { 50% { box-shadow: 0 0 0 20px rgba(91,141,239,.06), inset 0 0 0 2px rgba(91,141,239,.5); } }
 .phone .incoming-ring { animation-name: ring-pulse-blue; }
+/* Phone page: history left, dialpad right; on narrow screens one tab at a time */
+.phone-page { flex: 1; display: flex; flex-wrap: wrap; gap: 24px; padding: 16px 24px 32px; align-items: flex-start; overflow: auto; }
+.phone-history { flex: 999 1 420px; min-width: 0; }
+.phone-dial { flex: 1 1 280px; max-width: 340px; display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+.phone-filters { display: flex; gap: 8px; padding: 4px 12px 8px; }
+.phone-filters .chip { height: 30px; padding: 0 12px; font-size: 13px; font-weight: 600; }
+.phone-filters .chip[aria-pressed="true"] { background: var(--text); color: var(--content); }
+.phone-list { list-style: none; margin: 0; padding: 0; }
+.phone-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 12px; border-radius: 10px; }
+.phone-row .grow { min-width: 0; }
+.phone-row .sub { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+.phone-row.missed b, .phone-row.missed .sub { color: var(--danger); }
+.phone-row time { font-size: 13px; color: var(--muted); }
+.phone-number { display: flex; gap: 8px; align-items: center; }
+.phone-number input { flex: 1; min-width: 0; height: 44px; font-size: 22px; text-align: center; letter-spacing: .03em; }
+.phone-error { color: var(--danger); min-height: 20px; text-align: center; margin: 0; }
+.phone-match { align-self: center; }
+.phone-dial .btn-call { flex: none; }
+@media (max-width: 700px) {
+  .phone-page { flex-direction: column; flex-wrap: nowrap; align-items: stretch; padding: 12px; }
+  .phone-dial { max-width: none; align-items: center; }
+  .phone-page[data-tab="history"] .phone-dial, .phone-page[data-tab="dial"] .phone-history { display: none; }
+}

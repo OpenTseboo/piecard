@@ -95,6 +95,8 @@ const dto = (r: PhoneRow): PhoneCallDto => ({
   id: r.id, direction: r.direction, remote: r.remote, status: r.status, startedAt: r.startedAt.toISOString(),
   answeredAt: r.answeredAt?.toISOString() ?? null, endedAt: r.endedAt?.toISOString() ?? null, contactId: r.contactId,
 });
+// Every status change goes to the owner's devices: History and the missed badge update live, an outgoing call page learns it was answered.
+const changed = <T extends PhoneRow | undefined>(d: Deps, r: T): Promise<unknown> => (r ? d.publish(r.workspaceId, [r.userId], { type: 'phoneCall', call: dto(r) }) : Promise.resolve());
 const stopRing = (d: Deps, r: PhoneRow) => d.publish(r.workspaceId, [r.userId], { type: 'phoneRingStop', id: r.id });
 
 export function hookAuthorized(req: Request): boolean {
@@ -112,7 +114,7 @@ export async function incoming(p: { account: string; from: string; chan: string 
   const { contact, allDevices } = await d.store.profile(acc.workspaceId, acc.userId, from);
   const row = await d.store.insert({ workspaceId: acc.workspaceId, userId: acc.userId, direction: 'in', remote: from, contactId: contact?.id ?? null, status: 'ringing', channel: p.chan });
   if (!(await d.isOnline(acc.workspaceId, acc.userId))) {
-    await d.store.transition(row.workspaceId, row.id, 'ringing', { status: 'missed', endedAt: new Date() });
+    await changed(d, await d.store.transition(row.workspaceId, row.id, 'ringing', { status: 'missed', endedAt: new Date() }));
     return 'busy';
   }
   await d.createRoom(roomOf(row));
@@ -131,10 +133,11 @@ export async function answer(workspaceId: string, userId: string, id: string, d?
     await d.ami({ Action: 'Setvar', Channel: row.channel!, Variable: 'PC_ROOM', Value: roomOf(row) });
     await d.ami({ Action: 'Redirect', Channel: row.channel!, Context: 'to-livekit', Exten: 's', Priority: '1' });
   } catch (e) {
-    await d.store.transition(workspaceId, id, 'answered', { status: 'failed', endedAt: new Date() });
+    await changed(d, await d.store.transition(workspaceId, id, 'answered', { status: 'failed', endedAt: new Date() }));
     await stopRing(d, row);
     throw e;
   }
+  await changed(d, row);
   await stopRing(d, row);
   return d.token(workspaceId, userId, id);
 }
@@ -145,6 +148,7 @@ export async function decline(workspaceId: string, userId: string, id: string, d
   const row = await d.store.transition(workspaceId, id, 'ringing', { status: 'declined', endedAt: new Date() }, userId);
   if (!row) return;
   await d.ami({ Action: 'Hangup', Channel: row.channel!, Cause: '17' }).catch(() => {}); // channel may be gone already
+  await changed(d, row);
   await stopRing(d, row);
 }
 
@@ -154,8 +158,10 @@ export async function ended(chan: string, _cause: number, d?: Deps): Promise<voi
   const row = await d.store.byChannel(chan);
   if (!row) return;
   const now = new Date();
-  if (await d.store.transition(row.workspaceId, row.id, 'ringing', { status: 'missed', endedAt: now })) await stopRing(d, row);
-  else if (await d.store.transition(row.workspaceId, row.id, 'answered', { status: 'ended', endedAt: now })) await d.deleteRoom(roomOf(row)).catch(() => {});
+  const missed = await d.store.transition(row.workspaceId, row.id, 'ringing', { status: 'missed', endedAt: now });
+  if (missed) { await changed(d, missed); await stopRing(d, row); return; }
+  const done = await d.store.transition(row.workspaceId, row.id, 'answered', { status: 'ended', endedAt: now });
+  if (done) { await changed(d, done); await d.deleteRoom(roomOf(row)).catch(() => {}); }
 }
 
 // LiveKit webhook. false: not a phone call (normal call room).
@@ -165,9 +171,10 @@ export async function syncPhone(workspaceId: string, id: string, event: 'partici
   if (!row) return false;
   if (event === 'room_finished' || identity?.startsWith('sip_') || identity === row.userId) {
     const now = new Date();
-    if (await d.store.transition(workspaceId, id, 'answered', { status: 'ended', endedAt: now })) await d.deleteRoom(roomOf(row)).catch(() => {});
+    const done = await d.store.transition(workspaceId, id, 'answered', { status: 'ended', endedAt: now });
+    if (done) { await changed(d, done); await d.deleteRoom(roomOf(row)).catch(() => {}); }
     // never connected (e.g. web restarted while it rang): do not leave it counting as active
-    else if (event === 'room_finished') await d.store.transition(workspaceId, id, 'ringing', { status: row.direction === 'out' ? 'failed' : 'missed', endedAt: now });
+    else if (event === 'room_finished') await changed(d, await d.store.transition(workspaceId, id, 'ringing', { status: row.direction === 'out' ? 'failed' : 'missed', endedAt: now }));
   }
   return true;
 }
@@ -190,14 +197,13 @@ export async function dial(workspaceId: string, userId: string, raw: string, d?:
     await d.createRoom(roomOf(row));
     t = await d.token(workspaceId, userId, row.id);
   } catch (e) {
-    await d.store.transition(workspaceId, row.id, 'ringing', { status: 'failed', endedAt: new Date() });
+    await changed(d, await d.store.transition(workspaceId, row.id, 'ringing', { status: 'failed', endedAt: new Date() }));
     throw e;
   }
   void d.sipDial(e164, roomOf(row), acc).then(
-    () => d.store.transition(workspaceId, row.id, 'ringing', { status: 'answered', answeredAt: new Date() }),
+    async () => { await changed(d, await d.store.transition(workspaceId, row.id, 'ringing', { status: 'answered', answeredAt: new Date() })); },
     async () => {
-      const failed = await d.store.transition(workspaceId, row.id, 'ringing', { status: 'failed', endedAt: new Date() });
-      if (failed) await d.publish(workspaceId, [userId], { type: 'phoneCall', call: dto(failed) });
+      await changed(d, await d.store.transition(workspaceId, row.id, 'ringing', { status: 'failed', endedAt: new Date() }));
       await d.deleteRoom(roomOf(row)).catch(() => {});
     },
   ).catch(() => {});
@@ -213,6 +219,6 @@ export async function hangup(workspaceId: string, userId: string, id: string, d?
   if (row.direction === 'in' && row.status !== 'answered') return;
   await d.deleteRoom(roomOf(row)).catch(() => {});
   const set = { endedAt: new Date() };
-  await d.store.transition(workspaceId, id, 'ringing', { ...set, status: 'failed' }, userId)
-    ?? await d.store.transition(workspaceId, id, 'answered', { ...set, status: 'ended' }, userId);
+  await changed(d, await d.store.transition(workspaceId, id, 'ringing', { ...set, status: 'failed' }, userId)
+    ?? await d.store.transition(workspaceId, id, 'answered', { ...set, status: 'ended' }, userId));
 }

@@ -15,7 +15,7 @@ type State = 'connecting' | 'live' | 'ended' | 'failed';
 // In-call view of a phone call (no E2EE: the call leaves PieCard anyway). The room token was stored by answerPhone's
 // caller in sessionStorage; after a reload it is gone and the call cannot be rejoined.
 // ponytail: the Linux desktop app joins itself (call_join) and has no audio device picker.
-export function PhoneCall({ id, remote, name, company, since }: { id: string; remote: string; name: string | null; company: string | null; since: string }) {
+export function PhoneCall({ id, remote, name, company, outgoing, answeredAt: answered }: { id: string; remote: string; name: string | null; company: string | null; outgoing: boolean; answeredAt: string | null }) {
   const t = useT();
   const [state, setState] = useState<State>('connecting');
   const [room, setRoom] = useState<Room | null>(null);
@@ -24,7 +24,8 @@ export function PhoneCall({ id, remote, name, company, since }: { id: string; re
   const [typed, setTyped] = useState('');
   const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
   const audioBox = useRef<HTMLDivElement>(null);
-  const elapsed = useElapsed(since);
+  const [answeredAt, setAnsweredAt] = useState(answered); // outgoing: null until the callee picks up
+  const elapsed = useElapsed(answeredAt);
   const native = useRef(false);
   const mutedRef = useRef(false); // mute pressed while still connecting applies on connect
   const hung = useRef(false);
@@ -69,8 +70,12 @@ export function PhoneCall({ id, remote, name, company, since }: { id: string; re
 
   useEffect(() => { if (state === 'ended' || state === 'failed') sessionStorage.removeItem(stored); }, [state, stored]);
 
-  // An outgoing call that fails (no answer, busy) is reported by event.
-  useRealtime((e) => { if (e.type === 'phoneCall' && e.call.id === id && e.call.status !== 'ringing' && e.call.status !== 'answered') setState('ended'); });
+  // An outgoing call reports pick-up and failure (no answer, busy) by event.
+  useRealtime((e) => {
+    if (e.type !== 'phoneCall' || e.call.id !== id) return;
+    if (e.call.status === 'answered') setAnsweredAt(e.call.answeredAt);
+    else if (e.call.status !== 'ringing') setState('ended');
+  });
 
   const toggleMute = () => {
     const next = !muted;
@@ -105,7 +110,7 @@ export function PhoneCall({ id, remote, name, company, since }: { id: string; re
       <div style={{ textAlign: 'center' }}>
         <h1 style={{ margin: 0, fontSize: 22 }}>{title}</h1>
         <div className="muted">{[company, name ? remote : null].filter(Boolean).join(' · ')}</div>
-        <div style={{ marginTop: 6, fontSize: 28, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{state === 'live' ? elapsed : t('call.connecting')}</div>
+        <div style={{ marginTop: 6, fontSize: 28, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{state !== 'live' ? t('call.connecting') : answeredAt ? elapsed : t('phone.ringing')}</div>
       </div>
       {keypad && <>
         <div aria-live="polite" style={{ minHeight: 24, fontSize: 20, letterSpacing: '.08em' }}>{typed}</div>
