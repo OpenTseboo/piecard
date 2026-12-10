@@ -88,6 +88,7 @@ fn overlay_window(app: AppHandle, webview: Webview, state: tauri::State<Strokes>
             url.set_query(None);
             url.set_fragment(None);
             let w = tauri::WebviewWindowBuilder::new(&app, "overlay", tauri::WebviewUrl::External(url))
+                .additional_browser_args(BROWSER_ARGS)
                 .title("PieCard Markierungen")
                 .transparent(true)
                 .decorations(false)
@@ -138,6 +139,7 @@ fn ring(app: AppHandle, webview: Webview, query: Option<String>) -> tauri::Resul
         url.set_query(Some(&q));
         url.set_fragment(None);
         tauri::WebviewWindowBuilder::new(&app, "ring", tauri::WebviewUrl::External(url))
+            .additional_browser_args(BROWSER_ARGS)
             .title("PieCard")
             .inner_size(r[2] as f64, r[3] as f64)
             .position(r[0] as f64, r[1] as f64)
@@ -157,6 +159,10 @@ fn ring_answer(app: AppHandle, action: String) {
     answer(&app, &action);
 }
 
+/// Windows: the main window's additionalBrowserArgs (tauri.conf.json). Every window needs the same args, WebView2 refuses
+/// windows with different args on one data directory. Sound without a click first: a call must ring right after start.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+
 /// Brings the app forward and hands the popup's button to the page in the main window.
 fn answer(app: &AppHandle, action: &str) {
     let Some(w) = app.get_webview_window("main") else { return };
@@ -172,6 +178,7 @@ fn answer(app: &AppHandle, action: &str) {
 }
 
 /// Appends PieCard/<version> to the engine's user agent, so the device list shows the app, not "Safari" or "Edge".
+/// Linux: also lets sound play without a click first.
 /// macOS: tauri.macos.conf.json (WKWebView has no getter for its default).
 fn user_agent(w: &WebviewWindow) -> tauri::Result<()> {
     #[cfg(target_os = "linux")]
@@ -179,6 +186,8 @@ fn user_agent(w: &WebviewWindow) -> tauri::Result<()> {
         use webkit2gtk::{SettingsExt, WebViewExt};
         if let Some(s) = wv.inner().settings() {
             s.set_user_agent_with_application_details(Some("PieCard"), Some(env!("CARGO_PKG_VERSION")));
+            // a call must ring right after the app starts, before anyone clicked into it (Windows: tauri.conf.json)
+            s.set_media_playback_requires_user_gesture(false);
         }
     })?;
     #[cfg(windows)]

@@ -1,6 +1,7 @@
 // Client-only playback of ringtones and message sounds.
 // ponytail: the five built-in tones are synthesized (WebAudio) instead of shipped audio files; the mobile apps will
 // need real files (iOS Library/Sounds), render them from these patterns then.
+import { inDesktop } from '@/lib/desktop';
 import { BUILTIN } from '@/lib/sounds';
 
 type Note = [freq: number, at: number, dur: number];
@@ -18,8 +19,9 @@ export const isBuiltin = (tone: string): tone is keyof typeof P => tone in P;
 let ctx: AudioContext | null = null;
 const audio = () => (ctx ??= new AudioContext());
 
-// Browsers block sound until the user has clicked or typed on the page once.
-export const audioReady = () => typeof navigator === 'undefined' || (navigator.userActivation?.hasBeenActive ?? true);
+// Browsers block sound until the user has clicked or typed on the page once. The desktop app turns that off (apps/desktop).
+// ponytail: macOS WKWebView keeps its default; if the app stays silent there before a click, set it in apps/desktop too.
+export const audioReady = () => typeof navigator === 'undefined' || inDesktop() || (navigator.userActivation?.hasBeenActive ?? true);
 if (typeof window !== 'undefined') {
   const unlock = () => { audio().resume(); window.removeEventListener('pointerdown', unlock); window.removeEventListener('keydown', unlock); };
   window.addEventListener('pointerdown', unlock);
